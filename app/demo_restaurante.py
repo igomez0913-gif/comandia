@@ -33,6 +33,8 @@ INSUMOS = [
     ("INS-AZ", "Azúcar", "Insumos", "Abarrotes", "lb", 12, 0, 6, "insumo", ""),
 ]
 ELABORADOS = [("EL-BBQ", "Salsa BBQ de la casa", "Insumos", "Salsas", "lb", 0, 0, 3, "elaborado", "cocina")]
+# Bebidas alcohólicas (y tabaco) pagan ISV del 18 % en Honduras; el resto del menú, 15 %.
+ISV_18_CATEGORIES = {"Cervezas"}
 REVENTA = [  # se compran y se venden tal cual
     ("BEB-COLA", "Refresco", "Bebidas", "Refrescos", "und", 14, 35, 24, "producto", "barra"),
     ("BEB-CERV", "Cerveza nacional", "Bebidas", "Cervezas", "und", 30, 55, 24, "producto", "barra"),
@@ -116,7 +118,7 @@ def seed_restaurante(db: Session):
     products = {}
     for n, (sku, name, dep, cat, unit, cost, price, min_stock, kind, station) in enumerate(INSUMOS + ELABORADOS + REVENTA + PLATILLOS, start=1):
         p = Product(sku=sku, name=name, department_id=deps[dep].id, category_id=cats[(dep, cat)].id, base_unit=unit, cost=cost, price=price, min_stock=min_stock,
-                    tax_treatment="gravado15", kind=kind, station=station)
+                    tax_treatment="gravado18" if cat in ISV_18_CATEGORIES else "gravado15", kind=kind, station=station)
         p.presentations.append(Presentation(name=f"Unidad {unit}", unit=unit, factor=1, price=price, barcode=f"74020{n:03d}00"))
         db.add(p)
         products[sku] = p

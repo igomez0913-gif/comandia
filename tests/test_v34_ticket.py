@@ -81,3 +81,30 @@ def test_formato_del_ticket():
     assert "Happy hour" in text and "-20%" in text and "?" not in text.replace("¿", "")  # sin signos que la impresora no tiene
     assert "19/12/2026 20:12" in text and "15/10/2027" in text and "TOTAL L 198.00" in text and "cambio L 2.00" in text
     assert "una sola línea" in text  # el nombre largo se parte, no se corta
+
+
+def test_cuenta_mixta_separa_isv_15_y_18(client, printers):  # noqa: F811
+    """La cerveza paga ISV del 18 %; la comida, 15 %. Con precios que incluyen el ISV, cada bloque se separa por su tasa."""
+    from test_r4_demo import by_sku
+    from app.demo_restaurante import seed_restaurante
+    from app.main import Base, SessionLocal, engine
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    db = SessionLocal()
+    seed_restaurante(db)
+    db.close()
+    h = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"email": "luis@miempresa.hn", "password": "comandia123"}).json()["token"]}
+    prods = by_sku(client, h)
+    assert prods["BEB-CERV"]["tax_treatment"] == "gravado18" and prods["BEB-COLA"]["tax_treatment"] == "gravado15" and prods["PL-HAMB"]["tax_treatment"] == "gravado15"
+    caja = printers()
+    _caja(client, h, caja)
+    mesa = next(i for i in client.get("/api/salons", headers=h).json()[0]["items"] if i["kind"] == "mesa")
+    t = client.post("/api/tabs", json={"table_ids": [mesa["id"]], "guests": 2}, headers=h).json()
+    for sku, q in (("PL-HAMB", 2), ("BEB-CERV", 2), ("PL-NACHOS", 1)):
+        assert client.post(f"/api/tabs/{t['id']}/lines", json={"product_id": prods[sku]["id"], "qty": q}, headers=h).status_code == 200
+    assert client.post(f"/api/tabs/{t['id']}/send", headers=h).status_code == 200
+    doc = _pay(client, h, t)["document"]
+    # comida: 270 + 110 = 380 con ISV 15 % → 330.43 + 49.57 · cerveza: 110 con ISV 18 % → 93.22 + 16.78
+    assert (doc["gravado_15"], doc["isv_15"], doc["gravado_18"], doc["isv_18"], doc["total"]) == (330.43, 49.57, 93.22, 16.78, 490)
+    text = caja.text(0)
+    assert "ISV 18%" in text and "L 16.78" in text and "L 93.22" in text and "L 49.57" in text

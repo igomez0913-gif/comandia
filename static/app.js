@@ -1300,7 +1300,7 @@ async function productForm(p) {
     <label>Departamento<select name="department_id">${cat.departments.map((d) => `<option value="${d.id}" ${d.id === deptId ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>
     <label>Categoría<select name="category_id">${catOptions(deptId, p?.category_id)}</select></label>
     ${fieldHtml({ name: "base_unit", label: "Unidad base", value: p?.base_unit || "und", required: true })}
-    ${fieldHtml({ name: "tax_treatment", label: "ISV", type: "select", options: TAX_OPTIONS, value: p?.tax_treatment || "gravado15" })}
+    ${fieldHtml({ name: "tax_treatment", label: "ISV", type: "select", options: TAX_OPTIONS, value: p?.tax_treatment || "gravado15", hint: "Cerveza, licores y cigarrillos: ISV 18%" })}
     ${fieldHtml({ name: "kind", label: "Tipo", type: "select", options: KIND_OPTIONS, value: p?.kind || "producto", hint: "Platillo: se vende y su receta descuenta insumos. Insumo: ingrediente que se compra. Elaborado: se prepara con una orden de preparación." })}
     ${fieldHtml({ name: "station", label: "Estación de preparación", type: "select", options: STATION_OPTIONS, value: p?.station || "" })}
     ${fieldHtml({ name: "cost", label: "Costo (por unidad base)", type: "number", step: "0.01", min: 0, value: p?.cost ?? 0 })}
