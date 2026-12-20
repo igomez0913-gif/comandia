@@ -329,7 +329,50 @@ CREATE TABLE IF NOT EXISTS cash_moves (
 	FOREIGN KEY(shift_id) REFERENCES cash_shifts (id)
 ) DEFAULT CHARSET=utf8mb4;
 
--- v1.1: reservas y cierre de período
+-- v1.1: reservas, cierre de período, promociones por horario, lista de espera y asistencia
+CREATE TABLE IF NOT EXISTS promotions (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	name VARCHAR(60) NOT NULL, 
+	percent NUMERIC(5, 2) NOT NULL, 
+	product_id INTEGER, 
+	department_id INTEGER, 
+	days VARCHAR(7), 
+	start_time VARCHAR(5), 
+	end_time VARCHAR(5), 
+	date_from DATE, 
+	date_to DATE, 
+	active INTEGER, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(department_id) REFERENCES departments (id)
+) DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS waitlist (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	name VARCHAR(120) NOT NULL, 
+	phone VARCHAR(30), 
+	guests INTEGER, 
+	quoted_minutes INTEGER, 
+	notes VARCHAR(255), 
+	status VARCHAR(12), 
+	created_at DATETIME, 
+	created_by VARCHAR(120), 
+	seated_at DATETIME, 
+	tab_id INTEGER, 
+	PRIMARY KEY (id)
+) DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS time_clock (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	user_id INTEGER NOT NULL, 
+	user_name VARCHAR(120), 
+	clock_in DATETIME NOT NULL, 
+	clock_out DATETIME, 
+	note VARCHAR(200), 
+	fixed_by VARCHAR(120), 
+	PRIMARY KEY (id)
+) DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS reservations (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	number VARCHAR(16) NOT NULL, 
@@ -464,6 +507,8 @@ CALL comandia_add_column('tabs', 'courier', 'VARCHAR(120) DEFAULT ''''');
 CALL comandia_add_column('tabs', 'dispatched_at', 'DATETIME NULL');
 CALL comandia_add_column('tabs', 'delivered_at', 'DATETIME NULL');
 CALL comandia_add_column('tabs', 'reservation_id', 'INTEGER NULL');
+CALL comandia_add_column('products', 'sold_out', 'INTEGER DEFAULT 0');
+CALL comandia_add_column('products', 'portions_left', 'DECIMAL(12,2) NULL');
 DROP PROCEDURE IF EXISTS comandia_add_column;
 
 -- Columnas que se hacen más precisas (cantidades facturadas a 8 decimales, existencias a 4). Solo se cambian si todavía tienen menos decimales.
@@ -520,5 +565,5 @@ SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS
         OR COLUMN_NAME IN ('ref_document_id', 'user_id', 'user_name', 'price_level', 'price_names', 'price_2', 'price_3', 'price_4',
                            'backup_enabled', 'backup_hour', 'backup_keep', 'backup_dir',
                            'kind', 'station', 'prices_include_tax', 'share', 'group_id', 'orig_guest', 'exonerated', 'exo_registry', 'sag_registry', 'oce_number', 'smtp_host', 'received_date', 'discount', 'discount_auth', 'auth_pin', 'credit_limit', 'block_overdue', 'credit_auth', 'offline_id', 'install_id',
-                           'phone', 'address', 'promised_at', 'delivery_status', 'courier', 'dispatched_at', 'delivered_at', 'reservation_id'))
+                           'phone', 'address', 'promised_at', 'delivery_status', 'courier', 'dispatched_at', 'delivered_at', 'reservation_id', 'sold_out', 'portions_left'))
  ORDER BY TABLE_NAME, COLUMN_NAME;

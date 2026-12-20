@@ -724,3 +724,11 @@ tr.total-row td { font-weight: 700; background: var(--panel-2, rgba(127,127,127,
 .tl-sub.part { color: var(--info-fg); font-weight: 600; }
 .split-row { display: grid; grid-template-columns: 1fr 90px 90px; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 4px 0; } .split-row .sp-amt { text-align: right; color: var(--brand); }
 .pay-more { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; } .pay-equal { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); } .pay-equal input { width: 64px; }
+
+/* v1.1 · servicio: reservas, lista de espera, pedidos para llevar y domicilio, agotados */
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 12px; margin-top: 6px; max-height: 240px; overflow: auto; }
+.form .check-grid label.check { align-self: auto; padding-bottom: 0; color: var(--text); }
+tr.late td { background: var(--bad-bg); }
+.fi-res, .tg-res { display: block; font-size: 11px; font-weight: 600; color: var(--warn-fg); }
+.menu-item.agotado { opacity: .45; text-decoration: line-through; cursor: not-allowed; }
+.menu-item small.quedan { display: block; font-size: 11px; color: var(--warn-fg); }

@@ -498,6 +498,8 @@ def add_line(tid: int, body: LineIn, db: Session = Depends(get_db), user: User =
         raise HTTPException(400, f"«{prod.name}» es un {prod.kind}: no se vende, solo se usa en recetas")
     if body.guest > max(t.guests, 1):
         raise HTTPException(400, f"La cuenta tiene {t.guests} comensal(es): el comensal {body.guest} no existe")
+    from app import carta  # se carga después de este módulo
+    carta.check_available(prod, body.qty)
     names, extra = [], Decimal("0")
     for did in dict.fromkeys(body.descriptive_ids):
         d = db.get(Descriptive, did)
@@ -509,7 +511,8 @@ def add_line(tid: int, body: LineIn, db: Session = Depends(get_db), user: User =
         extra += Decimal(str(d.extra_price or 0))
     _p, pres, _f, _u = resolve_line(db, prod.id, None)
     base = Decimal(str(price_for_level(pres or prod, 1)))
-    ln = TabLine(tab_id=t.id, product_id=prod.id, description=prod.name, qty=Decimal(str(body.qty)), unit_price=base + extra, station=prod.station or "",
+    price, promo = carta.apply_promotion(db, prod, base + extra)  # happy hour: la rebaja va en el precio y el nombre la dice
+    ln = TabLine(tab_id=t.id, product_id=prod.id, description=f"{prod.name} ({promo})" if promo else prod.name, qty=Decimal(str(body.qty)), unit_price=price, station=prod.station or "",
                  guest=body.guest, descriptives=", ".join(names), note=body.note.strip(), status="nueva", created_at=now_local(), created_by=user.name)
     t.lines.append(ln)
     db.flush()
@@ -615,6 +618,8 @@ def send_to_kitchen(tid: int, db: Session = Depends(get_db), user: User = Depend
     fresh = [ln for ln in t.lines if ln.status == "nueva" and not _is_part(ln)]
     if not fresh:
         raise HTTPException(400, "No hay productos nuevos que enviar")
+    from app import carta  # se carga después de este módulo
+    carta.consume_portions(db, fresh)  # porciones del día: si alguien se llevó la última, no se envía nada
     now = now_local()
     for ln in t.lines:  # las partes de un plato dividido salen con su plato: la cocina lo recibe una sola vez
         if ln.status == "nueva" and _is_part(ln):

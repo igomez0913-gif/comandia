@@ -98,12 +98,12 @@ function paintSalon() {
   const noTable = open.filter((t) => !t.tables.length);
   root.innerHTML = `
     <div class="section-head"><h2>Salón</h2><div class="actions">
-      ${can("mesas") ? `<button class="btn" id="tab-bar">Cuenta sin mesa</button>` : ""}
+      ${can("mesas") ? `<button class="btn" id="tab-bar">Cuenta sin mesa</button><button class="btn" id="tab-llevar">Para llevar</button><button class="btn" id="tab-dom">A domicilio</button>` : ""}
       <button class="btn ghost" id="salon-refresh" title="Actualizar">Actualizar</button></div></div>
     ${SALON.includesTax ? "" : `<div class="warn-note">Los precios del menú no incluyen ISV. Activa «Los precios incluyen ISV» en Configuración para que lo que ve el cliente sea lo que paga.</div>`}
     ${SALON.ready.length ? `<div class="ready-bar" role="status"><strong>Listo para llevar:</strong> ${SALON.ready.map((r) => `<button class="ready-chip" data-served="${r.line_id}" title="Marcar como servido">Mesa ${esc(r.tables || r.tab_number)} · ${r.qty > 1 ? r.qty + " × " : ""}${esc(r.description)} ✓</button>`).join("")}</div>` : ""}
     <div class="salon-tabs">${SALON.salons.map((s) => `<button class="tab-chip ${s.id === SALON.salonId ? "on" : ""}" data-salon="${s.id}">${esc(s.name)}</button>`).join("")}
-      ${noTable.map((t) => `<button class="tab-chip alt ${SALON.tab && SALON.tab.id === t.id ? "on" : ""}" data-tab="${t.id}">${esc(t.number)}${t.name ? " · " + esc(t.name) : ""} · ${money(t.total)}</button>`).join("")}</div>
+      ${noTable.map((t) => `<button class="tab-chip alt ${SALON.tab && SALON.tab.id === t.id ? "on" : ""}" data-tab="${t.id}">${t.kind === "llevar" ? "🥡 " : t.kind === "domicilio" ? "🛵 " : ""}${esc(t.number)}${t.name ? " · " + esc(t.name) : ""} · ${money(t.total)}</button>`).join("")}</div>
     <div class="salon-layout">
       <div class="card floor-card"><div class="floor ${isPhone() ? "as-grid" : ""}" id="floor"><div class="floor-inner" id="floor-inner">${floorHtml(salon)}</div></div>
         <div class="floor-legend"><span class="lg libre"></span>Libre <span class="lg ocupada"></span>Ocupada <span class="lg lista"></span>Pedido listo</div></div>
@@ -128,8 +128,14 @@ function tableGridHtml(salon) {
   const mesas = salon.items.filter((i) => i.kind === "mesa").sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
   return `<div class="table-grid">` + mesas.map((i) => {
     const t = i.tab, sel = SALON.tab && t && SALON.tab.id === t.id;
-    return `<button type="button" class="tg ${t ? "ocupada" : "libre"} ${t && readyTabs.has(t.id) ? "lista" : ""} ${sel ? "sel" : ""}" data-table="${i.id}"><strong>${esc(i.name)}</strong>${t ? `<span>${money(t.total)}</span><small>${fmtMin(t.minutes || 0)}${t.pending ? ` · ${t.pending} sin enviar` : ""}</small>` : `<small>${i.seats} lugares</small>`}</button>`;
+    return `<button type="button" class="tg ${t ? "ocupada" : "libre"} ${t && readyTabs.has(t.id) ? "lista" : ""} ${sel ? "sel" : ""}" data-table="${i.id}"><strong>${esc(i.name)}</strong>${t ? `<span>${money(t.total)}</span><small>${fmtMin(t.minutes || 0)}${t.pending ? ` · ${t.pending} sin enviar` : ""}</small>` : `<small>${i.seats} lugares</small>${resHint(i, "tg-res")}`}</button>`;
   }).join("") + `</div>`;
+}
+/** Reserva que empieza pronto en una mesa libre (el servidor la manda en el plano). */
+function resHint(i, cls) {
+  const r = i.reservation; if (!r) return "";
+  const at = new Date(r.starts_at).toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit" });
+  return `<small class="${cls}" title="Reserva ${esc(r.number)} · ${r.guests} persona(s)">Reservada ${at} · ${esc(r.name)}</small>`;
 }
 
 function floorHtml(salon) {
@@ -140,7 +146,7 @@ function floorHtml(salon) {
     if (i.kind !== "mesa") return `<div class="fi ${i.kind} ${i.shape}" style="${floorItemStyle(i)}" aria-hidden="true">${decorSvg(i.kind, i.shape, i.w, i.h)}${["mobiliario", "planta"].includes(i.kind) && i.shape !== "sofa" ? `<span class="fi-text">${esc(i.name)}</span>` : i.kind === "mobiliario" ? `<span class="fi-text">${esc(i.name)}</span>` : ""}</div>`;
     const t = i.tab, sel = SALON.tab && t && SALON.tab.id === t.id;
     return `<button type="button" class="fi mesa ${i.shape} ${t ? "ocupada" : "libre"} ${t && readyTabs.has(t.id) ? "lista" : ""} ${sel ? "sel" : ""}" style="${floorItemStyle(i)}" data-table="${i.id}" aria-label="Mesa ${esc(i.name)} ${t ? "ocupada" : "libre"}">
-      ${tableSvg(i.shape, i.w, i.h, i.seats)}<div class="fi-label" style="transform:rotate(${-(i.rotation || 0)}deg)"><strong>${esc(i.name)}</strong>${t ? `<span>${money(t.total)}</span><small>${fmtMin(t.minutes || 0)}</small>` : `<small>${i.seats} lugares</small>`}</div>${t && t.pending ? `<i class="dot-pend" title="Productos sin enviar">${t.pending}</i>` : ""}</button>`;
+      ${tableSvg(i.shape, i.w, i.h, i.seats)}<div class="fi-label" style="transform:rotate(${-(i.rotation || 0)}deg)"><strong>${esc(i.name)}</strong>${t ? `<span>${money(t.total)}</span><small>${fmtMin(t.minutes || 0)}</small>` : `<small>${i.seats} lugares</small>${resHint(i, "fi-res")}`}</div>${t && t.pending ? `<i class="dot-pend" title="Productos sin enviar">${t.pending}</i>` : ""}</button>`;
   }).join("") + `</div>`;
 }
 
@@ -179,7 +185,9 @@ function tabPanelHtml() {
     ? Object.keys(groups).sort((a, b) => a - b).map((g) => `${showGroups ? `<div class="guest-head">Comensal ${g}<span>${money(t.guests_totals[g] || 0)}</span></div>` : ""}<ul class="tlines">${groups[g].map((ln) => lineRow(t, ln)).join("")}</ul>`).join("")
     : `<p class="muted tab-none">Aún no hay productos. Elígelos del menú.</p>`;
   const ready = !!t.pending;
-  return `<div class="tab-head"><div><h3>${esc(t.number)} · Mesa ${esc(mesas)}</h3><small class="muted">${esc(t.waiter)} · ${guests} comensal${guests > 1 ? "es" : ""}${t.name ? " · " + esc(t.name) : ""}</small></div>
+  const where = t.kind === "llevar" ? "Para llevar" : t.kind === "domicilio" ? "A domicilio" : `Mesa ${esc(mesas)}`;
+  const delivery = t.kind && t.kind !== "mesa" ? `<br><small class="muted">${esc(t.phone || "")}${t.address ? " · " + esc(t.address) : ""}${t.promised_at ? " · para las " + new Date(t.promised_at).toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit" }) : ""}</small>` : "";
+  return `<div class="tab-head"><div><h3>${esc(t.number)} · ${where}</h3><small class="muted">${esc(t.waiter)} · ${guests} comensal${guests > 1 ? "es" : ""}${t.name ? " · " + esc(t.name) : ""}</small>${delivery}</div>
       <div class="tab-total"><small>Total</small><strong>${money(t.total)}</strong></div></div>
     <div class="tab-body">${body}
       <details class="menu-box" ${SALON.menuOpen === false ? "" : "open"}><summary>Agregar productos</summary>${menuHtml()}</details></div>
@@ -200,7 +208,7 @@ function menuHtml() {
   const list = SALON.products.filter((p) => (!SALON.depId || String(p.department_id) === String(SALON.depId)) && (!q || (p.name + " " + p.sku).toLowerCase().includes(q)));
   return `<div class="menu"><input id="menu-q" placeholder="Buscar platillo o bebida…" value="${esc(SALON.q)}" autocomplete="off" />
     <div class="menu-deps"><button type="button" class="tab-chip ${SALON.depId ? "" : "on"}" data-dep="">Todo</button>${SALON.deps.map((d) => `<button type="button" class="tab-chip ${String(SALON.depId) === String(d.id) ? "on" : ""}" data-dep="${d.id}">${esc(d.name)}</button>`).join("")}</div>
-    <div class="menu-grid">${list.map((p) => `<button type="button" class="menu-item" data-add="${p.id}"><span>${esc(p.name)}</span><b>${money(p.price)}</b></button>`).join("") || `<p class="muted">Sin resultados</p>`}</div></div>`;
+    <div class="menu-grid">${list.map((p) => `<button type="button" class="menu-item ${p.sold_out ? "agotado" : ""}" data-add="${p.id}" ${p.sold_out ? `disabled title="Agotado"` : ""}><span>${esc(p.name)}</span><b>${p.sold_out ? "Agotado" : money(p.price)}</b>${!p.sold_out && p.portions_left != null ? `<small class="quedan">Quedan ${p.portions_left}</small>` : ""}</button>`).join("") || `<p class="muted">Sin resultados</p>`}</div></div>`;
 }
 
 /* ───────── eventos ───────── */
@@ -212,6 +220,8 @@ function bindSalon() {
   $$("[data-served]", root).forEach((b) => b.onclick = () => salonAct(() => api(`/api/kitchen/lines/${b.dataset.served}/status`, { method: "PUT", body: { status: "servido" } }), "Marcado como servido"));
   if ($("#salon-refresh")) $("#salon-refresh").onclick = () => refreshSalon().catch((e) => toast(e.message, "err"));
   if ($("#tab-bar")) $("#tab-bar").onclick = () => openTabModal(null);
+  if ($("#tab-llevar")) $("#tab-llevar").onclick = () => orderModal("llevar");  // servicio.js
+  if ($("#tab-dom")) $("#tab-dom").onclick = () => orderModal("domicilio");
   if (!SALON.tab) return;
   const t = SALON.tab;
   if ($(".menu-box")) $(".menu-box").ontoggle = (e) => { SALON.menuOpen = e.target.open; };  // el menú recuerda si estaba abierto al repintar la cuenta

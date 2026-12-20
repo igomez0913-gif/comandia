@@ -370,6 +370,8 @@ class Product(Base):
     tax_treatment = Column(String(20), default="gravado15")  # gravado15, gravado18, exento, exonerado
     kind = Column(String(12), default="producto")  # producto (se compra y se vende), platillo (se vende; su receta descuenta insumos), insumo (ingrediente), elaborado (se produce con una orden de preparación)
     station = Column(String(20), default="")  # estación donde se prepara (cocina, barra, parrilla...): a dónde va su comanda
+    sold_out = Column(Integer, default=0)  # agotado («86»): el salón no lo puede pedir hasta que la cocina lo vuelva a activar
+    portions_left = Column(Numeric(12, 2), nullable=True)  # porciones que quedan hoy (vacío = sin límite); al llegar a 0 queda agotado
     department = relationship("Department")
     category = relationship("Category")
     presentations = relationship("Presentation", cascade="all, delete-orphan")
@@ -1696,6 +1698,9 @@ NEW_COLUMNS = [
     ("tabs", "dispatched_at", "DATETIME NULL"),
     ("tabs", "delivered_at", "DATETIME NULL"),
     ("tabs", "reservation_id", "INTEGER NULL"),
+    # v1.1: platillos agotados y porciones del día
+    ("products", "sold_out", "INTEGER DEFAULT 0"),
+    ("products", "portions_left", "DECIMAL(12,2) NULL"),
 ]
 
 
@@ -2762,6 +2767,8 @@ def product_out(db: Session, p: Product, costs: bool = True) -> dict:
         "category_id": p.category_id, "category": p.category.name if p.category else "",
         "base_unit": p.base_unit, "cost": round(effective_cost(db, p), 2) if costs else None, "price": money(p.price),
         "kind": p.kind or "producto", "station": p.station or "", "sellable": (p.kind or "producto") in SELLABLE_KINDS,
+        "sold_out": bool(p.sold_out) or (p.portions_left is not None and float(p.portions_left) <= 0),
+        "portions_left": float(p.portions_left) if p.portions_left is not None else None,
         "price_2": money(p.price_2 or 0), "price_3": money(p.price_3 or 0), "price_4": money(p.price_4 or 0),
         "prices": [price_for_level(p, n) for n in PRICE_LEVELS],
         "min_stock": money(p.min_stock), "tax_treatment": p.tax_treatment,
@@ -5768,6 +5775,6 @@ def service_worker():
                         headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
 
 
-from app import restaurante, salon, cocina, servicio, periodos  # noqa: E402,F401  (recetas, salón, cocina, reservas y domicilio, cierre de período; usan lo definido arriba)
+from app import restaurante, salon, cocina, servicio, periodos, carta, asistencia  # noqa: E402,F401  (recetas, salón, cocina, reservas y domicilio, cierre de período, agotados y promociones, asistencia; usan lo definido arriba)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

@@ -313,3 +313,108 @@ def orders_board(kind: str = "", db: Session = Depends(get_db), user: User = Dep
     done = [t for t in rows if t.delivery_status == "entregado"]
     return {"pending": [_tab_out(db, t, detail=False) for t in pending], "delivered": [_tab_out(db, t, detail=False) for t in done],
             "unpaid_delivered": sum(1 for t in done if t.status == "Abierta")}
+
+
+# ───────────────────────── Lista de espera ─────────────────────────
+WAIT_ACTIVE = "Esperando"
+WAIT_STATES = ("Esperando", "Sentado", "Se fue", "Cancelado")
+
+
+class WaitlistEntry(Base):
+    """Clientes que llegan sin reserva y esperan mesa: en orden de llegada, con el tiempo que se les dijo."""
+    __tablename__ = "waitlist"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(120), nullable=False)
+    phone = Column(String(30), default="")
+    guests = Column(Integer, default=2)
+    quoted_minutes = Column(Integer, default=0)  # cuánto se le dijo que esperaría
+    notes = Column(String(255), default="")
+    status = Column(String(12), default=WAIT_ACTIVE)
+    created_at = Column(DateTime, default=now_local)
+    created_by = Column(String(120), default="")
+    seated_at = Column(DateTime, nullable=True)
+    tab_id = Column(Integer, nullable=True)
+
+
+def _wait_out(w: WaitlistEntry, position: Optional[int] = None) -> dict:
+    now = now_local()
+    waited = int(((w.seated_at or now) - w.created_at).total_seconds() // 60) if w.created_at else 0
+    return {"id": w.id, "name": w.name, "phone": w.phone or "", "guests": w.guests, "quoted_minutes": w.quoted_minutes, "notes": w.notes or "",
+            "status": w.status, "created_at": w.created_at.isoformat() if w.created_at else None, "waited_minutes": waited, "position": position,
+            "over_quote": w.status == WAIT_ACTIVE and bool(w.quoted_minutes) and waited > w.quoted_minutes, "tab_id": w.tab_id}
+
+
+class WaitIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(default="", max_length=30)
+    guests: int = Field(default=2, ge=1, le=100)
+    quoted_minutes: int = Field(default=0, ge=0, le=600)
+    notes: str = Field(default="", max_length=255)
+
+
+@app.get("/api/waitlist")
+def list_waitlist(db: Session = Depends(get_db), user: User = Depends(require("mesas", "cobrar"))):
+    """Quién espera mesa (en orden de llegada) y lo resuelto hoy. Trae el promedio de espera de hoy para dar un tiempo realista."""
+    today = datetime.combine(today_local(), datetime.min.time())
+    waiting = db.query(WaitlistEntry).filter(WaitlistEntry.status == WAIT_ACTIVE).order_by(WaitlistEntry.created_at, WaitlistEntry.id).all()
+    done = (db.query(WaitlistEntry).filter(WaitlistEntry.status != WAIT_ACTIVE, WaitlistEntry.created_at >= today)
+            .order_by(WaitlistEntry.id.desc()).limit(100).all())
+    seated = [w for w in done if w.status == "Sentado" and w.seated_at]
+    avg = round(sum((w.seated_at - w.created_at).total_seconds() / 60 for w in seated) / len(seated)) if seated else None
+    return {"waiting": [_wait_out(w, i + 1) for i, w in enumerate(waiting)], "done": [_wait_out(w) for w in done], "average_wait_minutes": avg}
+
+
+@app.post("/api/waitlist")
+def add_waitlist(body: WaitIn, db: Session = Depends(get_db), user: User = Depends(require("mesas"))):
+    if not body.name.strip():
+        raise HTTPException(400, "Escribe el nombre de quien espera")
+    w = WaitlistEntry(name=body.name.strip(), phone=body.phone.strip(), guests=body.guests, quoted_minutes=body.quoted_minutes, notes=body.notes.strip(),
+                      status=WAIT_ACTIVE, created_at=now_local(), created_by=user.name)
+    db.add(w)
+    db.flush()
+    audit(db, user, "Anotó en lista de espera", f"{w.name} · {w.guests} persona(s)" + (f" · {w.quoted_minutes} min" if w.quoted_minutes else ""), "espera", w.id)
+    db.commit()
+    pos = db.query(WaitlistEntry).filter(WaitlistEntry.status == WAIT_ACTIVE, WaitlistEntry.id <= w.id).count()
+    return _wait_out(w, pos)
+
+
+class WaitStatusIn(BaseModel):
+    status: str = Field(max_length=12)
+
+
+@app.post("/api/waitlist/{wid}/status")
+def set_wait_status(wid: int, body: WaitStatusIn, db: Session = Depends(get_db), user: User = Depends(require("mesas"))):
+    w = db.query(WaitlistEntry).filter(WaitlistEntry.id == wid).with_for_update().first()
+    if not w:
+        raise HTTPException(404, "No está en la lista de espera")
+    if body.status not in ("Se fue", "Cancelado"):
+        raise HTTPException(400, "Estado no válido (para sentarlo usa «Sentar»)")
+    if w.status != WAIT_ACTIVE:
+        raise HTTPException(400, f"{w.name} ya no está esperando ({w.status.lower()})")
+    w.status = body.status
+    audit(db, user, "Sacó de la lista de espera", f"{w.name} · {body.status}", "espera", w.id)
+    db.commit()
+    return _wait_out(w)
+
+
+@app.post("/api/waitlist/{wid}/seat")
+def seat_waitlist(wid: int, body: SeatIn, db: Session = Depends(get_db), user: User = Depends(require("mesas"))):
+    """Se libera una mesa: se abre la cuenta a nombre de quien esperaba."""
+    w = db.query(WaitlistEntry).filter(WaitlistEntry.id == wid).with_for_update().first()
+    if not w:
+        raise HTTPException(404, "No está en la lista de espera")
+    if w.status != WAIT_ACTIVE:
+        raise HTTPException(400, f"{w.name} ya no está esperando ({w.status.lower()})")
+    if not body.table_ids:
+        raise HTTPException(400, "Elige la mesa donde se sienta")
+    _claim_tables(db, body.table_ids)
+    t = Tab(number=next_seq_number(db, Tab, Tab.number, "CU-", 6), name=w.name, guests=w.guests, warehouse_id=_default_warehouse(db, body.warehouse_id),
+            waiter_id=user.id, waiter_name=user.name, notes=w.notes or "", opened_at=now_local(), kind="mesa", phone=w.phone or "")
+    for tid in body.table_ids:
+        t.tables.append(TabTable(table_id=tid))
+    db.add(t)
+    db.flush()
+    w.status, w.seated_at, w.tab_id = "Sentado", now_local(), t.id
+    audit(db, user, "Sentó de la lista de espera", f"{w.name} → cuenta {t.number} · mesa(s) {', '.join(x.table.name for x in t.tables if x.table)}", "espera", w.id)
+    db.commit()
+    return {"entry": _wait_out(w), "tab": _tab_out(db, t)}

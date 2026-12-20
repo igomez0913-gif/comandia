@@ -42,7 +42,7 @@ const slug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toL
 const seriesLabel = (s) => `${s.code === s.name ? s.name : `${s.code} · ${s.name}`} · siguiente ${s.current}`;
 const pill = (s) => `<span class="pill ${slug(s)}">${esc(s)}</span>`;
 const can = (...perms) => !!user && perms.some((p) => (user.permissions || []).includes(p));
-const NAV_PERMS = { salon: ["mesas"], cocina: ["cocina", "mesas"], restaurante: ["salones", "catalogo", "config", "inventario", "ver_costos"], bodegas: ["inventario", "catalogo"], catalogo: ["catalogo"], proveedores: ["compras"], bancos: ["bancos"], reportes: ["reportes"], config: ["config", "usuarios"], cxc: ["cobrar", "reportes"], caja: ["cobrar", "reportes"], bitacora: ["bitacora"], cxp: ["compras", "bancos"], conteo: ["inventario"], reabastecer: ["compras"], etiquetas: ["catalogo", "inventario"], };
+const NAV_PERMS = { servicio: ["mesas", "cobrar", "cocina", "catalogo", "precios", "usuarios", "reportes", "cierre_periodo"], salon: ["mesas"], cocina: ["cocina", "mesas"], restaurante: ["salones", "catalogo", "config", "inventario", "ver_costos"], bodegas: ["inventario", "catalogo"], catalogo: ["catalogo"], proveedores: ["compras"], bancos: ["bancos"], reportes: ["reportes"], config: ["config", "usuarios"], cxc: ["cobrar", "reportes"], caja: ["cobrar", "reportes"], bitacora: ["bitacora"], cxp: ["compras", "bancos"], conteo: ["inventario"], reabastecer: ["compras"], etiquetas: ["catalogo", "inventario"], };
 // Vistas que piden TODOS sus permisos (no solo uno): el punto de venta factura y cobra a la vez.
 const NAV_ALL = { pos: ["facturar", "cobrar"] };
 const canAll = (...perms) => perms.every((p) => can(p));
@@ -508,6 +508,7 @@ function applyTheme(theme) {
 }
 applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 $("#theme").onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+$("#clock").onclick = () => clockModal().catch((e) => toast(e.message, "err"));  // asistencia: cada quien marca su entrada y salida (servicio.js)
 $("#mypin").onclick = () => openModal(user.has_pin ? "Cambiar mi PIN de autorización" : "Crear mi PIN de autorización", [
   { name: "info", type: "info", full: true, html: "Con este PIN apruebas en la caja lo que cajeros y vendedores no pueden hacer solos: descuentos y ventas al crédito a clientes con mora o sin crédito disponible. Es personal: la bitácora registra quién autorizó cada cosa." },
   { name: "password", label: "Tu clave de ingreso", type: "password", full: true, required: true, autocomplete: "current-password" },
@@ -603,7 +604,7 @@ async function render() {
     const views = {
       inicio: renderHome, ventas: (r) => renderDocs(r, ""), cxc: (r) => renderDocs(r, "cxc"), inventario: (r) => renderProducts(r, q),
       bodegas: renderWarehouses, catalogo: renderCatalog, clientes: (r) => renderClients(r, q), proveedores: renderSuppliers,
-      bancos: renderBanks, reportes: renderReports, config: renderSettings, caja: renderCashClose, bitacora: renderAudit, pos: renderPos, cxp: renderPayables, conteo: renderCounts, etiquetas: renderLabels, reabastecer: renderReplenish, salon: renderSalon, cocina: renderKitchen, restaurante: renderRestaurant,
+      bancos: renderBanks, reportes: renderReports, config: renderSettings, caja: renderCashClose, bitacora: renderAudit, pos: renderPos, cxp: renderPayables, conteo: renderCounts, etiquetas: renderLabels, reabastecer: renderReplenish, salon: renderSalon, cocina: renderKitchen, restaurante: renderRestaurant, servicio: renderService,
     };
     await (views[view] || renderHome)(root);
   } catch (err) { root.innerHTML = `<div class="card"><p>${esc(err.message)}</p></div>`; }
