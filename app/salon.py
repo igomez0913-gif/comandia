@@ -113,6 +113,7 @@ class TabLine(Base):
     document_id = Column(Integer, ForeignKey("documents.id"), nullable=True)  # la factura con la que se cobró
     share = Column(Numeric(12, 8), nullable=True)  # fracción del plato que cubre esta línea (vacío = todo): así se reparte un plato compartido entre comensales
     group_id = Column(Integer, nullable=True)  # las partes de un mismo plato comparten este número (el de la línea original)
+    promo = Column(String(80), default="")  # promoción por horario con la que se pidió (sale también en la factura)
     orig_guest = Column(Integer, nullable=True)  # a quién pertenecía el plato antes de dividirlo: al juntar las partes vuelve con esa persona
     comanda_id = Column(Integer, ForeignKey("comandas.id"), nullable=True)  # la comanda con la que se envió a cocina o barra
     kds_status = Column(String(12), default="pendiente")  # en la pantalla de cocina: pendiente, preparando, listo, servido
@@ -213,6 +214,14 @@ def _portion_label(share) -> str:
 def _is_part(ln: "TabLine") -> bool:
     """Las partes de un plato dividido, salvo la original, no existen para la cocina (solo se factura su fracción)."""
     return ln.group_id is not None and ln.group_id != ln.id
+
+
+def _invoice_text(ln: "TabLine") -> str:
+    """Texto de la línea en la factura: el de siempre (código y nombre) y, si se pidió en promoción, su nombre y rebaja.
+    Vacío = el texto de siempre."""
+    if not ln.promo or ln.product is None:
+        return ""
+    return f"{ln.product.sku} {ln.product.name} · {ln.promo}"[:200]
 
 
 def tab_total(t: Tab) -> float:
@@ -512,7 +521,7 @@ def add_line(tid: int, body: LineIn, db: Session = Depends(get_db), user: User =
     _p, pres, _f, _u = resolve_line(db, prod.id, None)
     base = Decimal(str(price_for_level(pres or prod, 1)))
     price, promo = carta.apply_promotion(db, prod, base + extra)  # happy hour: la rebaja va en el precio y el nombre la dice
-    ln = TabLine(tab_id=t.id, product_id=prod.id, description=f"{prod.name} ({promo})" if promo else prod.name, qty=Decimal(str(body.qty)), unit_price=price, station=prod.station or "",
+    ln = TabLine(tab_id=t.id, product_id=prod.id, description=f"{prod.name} ({promo})" if promo else prod.name, promo=promo[:80], qty=Decimal(str(body.qty)), unit_price=price, station=prod.station or "",
                  guest=body.guest, descriptives=", ".join(names), note=body.note.strip(), status="nueva", created_at=now_local(), created_by=user.name)
     t.lines.append(ln)
     db.flush()
@@ -711,7 +720,7 @@ def _make_parts(t: Tab, ln: TabLine, shares: list, guests: list):
         if i == 0:
             part = ln
         else:
-            part = TabLine(tab_id=t.id, product_id=ln.product_id, description=ln.description, qty=ln.qty, unit_price=ln.unit_price, station=ln.station, descriptives=ln.descriptives,
+            part = TabLine(tab_id=t.id, product_id=ln.product_id, description=ln.description, promo=ln.promo or "", qty=ln.qty, unit_price=ln.unit_price, station=ln.station, descriptives=ln.descriptives,
                            note=ln.note, status=ln.status, created_at=ln.created_at, created_by=ln.created_by, sent_at=ln.sent_at, group_id=ln.id)
             t.lines.append(part)
         part.share, part.guest, part.orig_guest = sh, g, owner
@@ -1023,7 +1032,7 @@ def pay_tab(tid: int, body: PayIn, db: Session = Depends(get_db), user: User = D
         client_id = final.id
     sale = PosSaleIn(client_id=client_id, warehouse_id=t.warehouse_id or _default_warehouse(db, None), series_id=body.series_id, oce_number=body.oce_number,
                      buyer_name=body.buyer_name, buyer_rtn=body.buyer_rtn, payments=body.payments, received=body.received,
-                     items=[ItemIn(product_id=ln.product_id, qty=eff_qty(ln), price=float(ln.unit_price)) for ln in chosen])
+                     items=[ItemIn(product_id=ln.product_id, qty=eff_qty(ln), price=float(ln.unit_price), description=_invoice_text(ln)) for ln in chosen])
     slack = STOCK_SLACK.set(STOCK_TOLERANCE) if any(ln.share is not None for ln in chosen) else None  # cobrar partes redondea la existencia: la última no debe fallar por milésimas
     try:
         doc = _pos_sale(sale, db, user, commit=False, trusted_prices=True)

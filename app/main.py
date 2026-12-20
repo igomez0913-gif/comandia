@@ -1701,6 +1701,7 @@ NEW_COLUMNS = [
     # v1.1: platillos agotados y porciones del día
     ("products", "sold_out", "INTEGER DEFAULT 0"),
     ("products", "portions_left", "DECIMAL(12,2) NULL"),
+    ("tab_lines", "promo", "VARCHAR(80) DEFAULT ''"),
 ]
 
 

@@ -26,3 +26,9 @@ def test_permisos_del_menu_existen_y_servicio_esta_cargado():
     perms = {p for attr in re.findall(r'data-perm(?:-all)?="([^"]+)"', html) for p in attr.split()}
     assert perms - set(PERMISSIONS) == set()
     assert '/static/servicio.js' in html and 'data-view="servicio"' in html and 'id="clock"' in html
+
+
+def test_los_modulos_de_servicio_vienen_en_todos_los_planes():
+    """Decisión del dueño (20/12/2026): reservas, domicilio, espera, agotados, promociones, asistencia y cierre de mes no dependen de la licencia."""
+    for name in ("servicio.py", "carta.py", "asistencia.py", "periodos.py"):
+        assert "ensure_module" not in open(os.path.join(BASE_DIR, "app", name), encoding="utf-8").read(), name

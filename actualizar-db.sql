@@ -509,6 +509,7 @@ CALL comandia_add_column('tabs', 'delivered_at', 'DATETIME NULL');
 CALL comandia_add_column('tabs', 'reservation_id', 'INTEGER NULL');
 CALL comandia_add_column('products', 'sold_out', 'INTEGER DEFAULT 0');
 CALL comandia_add_column('products', 'portions_left', 'DECIMAL(12,2) NULL');
+CALL comandia_add_column('tab_lines', 'promo', 'VARCHAR(80) DEFAULT ''''');
 DROP PROCEDURE IF EXISTS comandia_add_column;
 
 -- Columnas que se hacen más precisas (cantidades facturadas a 8 decimales, existencias a 4). Solo se cambian si todavía tienen menos decimales.
@@ -565,5 +566,5 @@ SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS
         OR COLUMN_NAME IN ('ref_document_id', 'user_id', 'user_name', 'price_level', 'price_names', 'price_2', 'price_3', 'price_4',
                            'backup_enabled', 'backup_hour', 'backup_keep', 'backup_dir',
                            'kind', 'station', 'prices_include_tax', 'share', 'group_id', 'orig_guest', 'exonerated', 'exo_registry', 'sag_registry', 'oce_number', 'smtp_host', 'received_date', 'discount', 'discount_auth', 'auth_pin', 'credit_limit', 'block_overdue', 'credit_auth', 'offline_id', 'install_id',
-                           'phone', 'address', 'promised_at', 'delivery_status', 'courier', 'dispatched_at', 'delivered_at', 'reservation_id', 'sold_out', 'portions_left'))
+                           'phone', 'address', 'promised_at', 'delivery_status', 'courier', 'dispatched_at', 'delivered_at', 'reservation_id', 'sold_out', 'portions_left', 'promo'))
  ORDER BY TABLE_NAME, COLUMN_NAME;

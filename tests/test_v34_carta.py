@@ -82,6 +82,12 @@ def test_promocion_rebaja_el_precio_al_pedir(client, auth, login, rest):
     assert client.post(f"/api/tabs/{t['id']}/send", headers=auth).status_code == 200
     r = client.post(f"/api/tabs/{t['id']}/pay", json={"payments": [{"method": "Efectivo", "amount": total}]}, headers=auth)
     assert r.status_code == 200, r.text
+    # la factura dice la promoción en la línea rebajada, y solo en esa
+    doc_id = client.get(f"/api/tabs/{t['id']}", headers=auth).json()["settlements"][0]["document_id"]
+    items = client.get(f"/api/documents/{doc_id}", headers=auth).json()["document"]["items"]
+    promo_lines = [i for i in items if "Happy hour −20%" in i["description"]]
+    assert len(promo_lines) == 1 and promo_lines[0]["price"] == 24 and promo_lines[0]["qty"] == 2
+    assert all("Happy hour" not in i["description"] for i in items if i["price"] in (100, 30))
 
 
 def test_validaciones_de_promocion(client, auth, rest):

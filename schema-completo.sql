@@ -741,6 +741,7 @@ CREATE TABLE IF NOT EXISTS tab_lines (
 	document_id INTEGER, 
 	share NUMERIC(12, 8), 
 	group_id INTEGER, 
+	promo VARCHAR(80), 
 	orig_guest INTEGER, 
 	comanda_id INTEGER, 
 	kds_status VARCHAR(12), 

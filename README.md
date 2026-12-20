@@ -78,6 +78,7 @@ Probado con una impresora simulada; al instalar, usa **Imprimir prueba** y revis
 ## Licencias
 
 Planes Básico, Profesional, Empresarial y Todo con claves firmadas (ECDSA) ligadas al código de instalación; prueba de 30 días; funciona sin internet.
+Los módulos de servicio (reservas, lista de espera, para llevar y domicilio, agotados, promociones, asistencia y cierre de mes) vienen en todos los planes, también en el Básico.
 Lo que nunca se bloquea: facturar, los reportes del SAR, el respaldo manual y el acceso a los datos. Guía: [herramientas/GUIA-LICENCIAS.md](herramientas/GUIA-LICENCIAS.md).
 **La llave privada de firma no va en el repositorio** (`herramientas/llaves/`, ignorada por git): quien la tenga emite licencias.
 
