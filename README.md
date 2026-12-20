@@ -47,6 +47,17 @@ Varias computadoras en la red (HTTPS propio, inicio automático): **[servidor/GU
 - **Caja:** cobra toda la cuenta, por comensal o por consumos; propina sugerida, pago dividido y cambio. Emite la factura SAR, descuenta los ingredientes y cierra la cuenta en una sola operación.
   Abre y cierra **turnos de caja** con cuadre por forma de pago (las propinas entran a lo esperado).
 - **Gerencia:** reportes y libros SAR, **productos anulados**, rentabilidad, cuentas por pagar, bancos y bitácora de auditoría.
+- **Servicio** (pantalla nueva):
+  - **Para llevar y a domicilio:** se crean desde el salón o desde Servicio con cliente, teléfono, dirección y hora prometida; la comanda sale marcada PARA LLEVAR o A DOMICILIO.
+    El tablero sigue la entrega (pendiente → listo → en camino → entregado), avisa de lo atrasado y de lo entregado sin cobrar (pago contra entrega).
+  - **Reservas:** a nombre de quién, cuántos, cuándo y en qué mesas; no deja dos reservas en la misma mesa a horas que se cruzan. El plano del salón avisa de la próxima reserva
+    y **Sentar** abre la cuenta con su nombre y comensales.
+  - **Lista de espera:** en orden de llegada, con el tiempo prometido y la espera promedio del día; **Sentar** abre la cuenta.
+  - **Agotados («86») y porciones:** la cocina marca lo que se acabó o cuántas porciones quedan; el salón no lo puede pedir y cada envío a cocina descuenta porciones.
+  - **Promociones por horario (happy hour):** rebaja por platillo o departamento, ciertos días y horas (también de noche, cruzando la medianoche); se aplica sola al pedir.
+  - **Asistencia:** cada usuario marca entrada y salida con el botón **Asistencia** de la barra superior; la gerencia ve las horas por persona y cierra jornadas olvidadas.
+  - **Cierre de mes:** congela el mes con su resumen (ventas, ISV, cobros, propinas, compras). Desde entonces no se anula ninguna factura, nota ni compra de ese mes
+    (se corrige con un documento de hoy). Se cierra en orden; solo un **Master** reabre el último mes, con clave y motivo.
 
 | Rol | Qué hace |
 |---|---|
@@ -54,26 +65,28 @@ Varias computadoras en la red (HTTPS propio, inicio automático): **[servidor/GU
 | **Mesero** | Abre cuentas, pide, envía, cambia/une mesas. No cobra ni ve costos; anular lo enviado necesita PIN. |
 | **Cajero** | Cobra, abre y cierra su turno. |
 | **Cocina** | Solo su pantalla de comandas. |
-| **Contador** | Reportes, libros SAR, compras, bancos y costos. |
+| **Contador** | Reportes, libros SAR, compras, bancos, costos y cierre de mes. |
 | Supervisor, Bodeguero | Gerente de turno (aprueba con PIN) y almacén. |
 
 Los permisos se aplican en el servidor, no solo ocultando botones. Se editan en `ROLE_DEFS` (`app/main.py`).
 
-## Impresoras de comandas
+## Impresoras de comandas y de caja
 
-Térmicas de red por **IP** (ESC/POS, puerto 9100). Solo se aceptan direcciones de la red local. Si una impresora falla, el pedido sale igual: la comanda queda en la pantalla de cocina y se puede **reimprimir**.
+Térmicas de red por **IP** (ESC/POS, puerto 9100). Solo se aceptan direcciones de la red local. La impresora de **Caja** imprime el **ticket de pago al cobrar** (mismo formato del ticket de la pantalla, con CAI, ISV y pagos); sin ella, o si no responde, el ticket se imprime desde el navegador. El botón *Ticket* de Ventas también usa la de caja. La factura tamaño carta sigue en Ventas › Imprimir. Si una impresora falla, el pedido sale igual: la comanda queda en la pantalla de cocina y se puede **reimprimir**.
 Probado con una impresora simulada; al instalar, usa **Imprimir prueba** y revisa el corte y los acentos en tu modelo.
 
 ## Licencias
 
 Planes Básico, Profesional, Empresarial y Todo con claves firmadas (ECDSA) ligadas al código de instalación; prueba de 30 días; funciona sin internet.
+Los módulos de servicio (reservas, lista de espera, para llevar y domicilio, agotados, promociones, asistencia y cierre de mes) vienen en todos los planes, también en el Básico.
 Lo que nunca se bloquea: facturar, los reportes del SAR, el respaldo manual y el acceso a los datos. Guía: [herramientas/GUIA-LICENCIAS.md](herramientas/GUIA-LICENCIAS.md).
 **La llave privada de firma no va en el repositorio** (`herramientas/llaves/`, ignorada por git): quien la tenga emite licencias.
 
 ## Seguridad
 
 Claves con PBKDF2, sesiones JWT con versión de clave, bloqueo de intentos por correo y equipo, cierre por inactividad, cifrado de claves guardadas (SMTP),
-cabeceras y CSP estrictas, llaves de API de solo lectura, y bitácora que no se puede editar. Variables útiles: `COMANDIA_SECRET`, `DATABASE_URL`, `COMANDIA_TZ_OFFSET` (por defecto `-6`, Honduras), `COMANDIA_CORS`, `COMANDIA_DOCS=1`.
+cabeceras y CSP estrictas, llaves de API de solo lectura, y bitácora que no se puede editar. **Clave propia (`COMANDIA_SECRET`):** firma las sesiones y cifra la clave del correo. `Comandia.exe`, `iniciar.bat`, `iniciar.sh` y el servidor la generan en `.secret` (64 caracteres al azar) y la cargan solos. Sin ella, con la clave de ejemplo o con menos de 32 caracteres **Comandia no arranca** y explica qué falta; solo `COMANDIA_DEV=1` lo deja pasar con un aviso, para desarrollar en un equipo propio (nunca en un cliente). Si cambias la clave se cierran las sesiones y hay que volver a escribir la clave del correo.
+Otras variables útiles: `DATABASE_URL`, `COMANDIA_TZ_OFFSET` (por defecto `-6`, Honduras), `COMANDIA_CORS`, `COMANDIA_DOCS=1`.
 La licencia sin internet no es infalible: sube el costo de evadirla, no lo elimina.
 
 ## Pruebas y empaquetado
@@ -90,5 +103,6 @@ Las pruebas de interfaz usan Playwright y Chromium (se omiten solas si no están
 
 ## Estado
 
-Hecho: salón, cuentas, comandas, cocina, recetas, descriptivos, preparación, caja con propinas, SAR, servidor, respaldos y empaquetado.
-Pendiente: reservas, domicilio y para llevar, cierre de período, y la compilación protegida con Nuitka (`compilar/`, se ejecuta en Windows).
+Hecho: salón, cuentas, comandas, cocina, recetas, descriptivos, preparación, caja con propinas, SAR, servidor, respaldos y empaquetado;
+reservas, lista de espera, para llevar y domicilio, agotados y porciones, promociones por horario, asistencia y cierre de mes.
+Pendiente: la compilación protegida con Nuitka (`compilar/`, se ejecuta en Windows); pedidos en línea o por QR e integración con apps de delivery.

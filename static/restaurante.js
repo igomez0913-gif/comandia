@@ -196,8 +196,8 @@ async function renderDescriptivos(root) {
 /* ───────── impresoras ───────── */
 async function renderImpresoras(root) {
   const rows = await api("/api/printers");
-  root.innerHTML = `<div class="card"><div class="section-head"><h3>Impresoras de comandas</h3></div>
-    <p class="muted">Cada estación (cocina, barra…) puede tener una <strong>impresora térmica de red</strong> con su dirección IP, por ejemplo <span class="mono">192.168.1.50</span> y el puerto <span class="mono">9100</span>. Solo se aceptan direcciones de tu red local. Sin impresora, la comanda igual aparece en la pantalla de cocina.</p>
+  root.innerHTML = `<div class="card"><div class="section-head"><h3>Impresoras de comandas y de caja</h3></div>
+    <p class="muted">Cada estación (cocina, barra…) puede tener una <strong>impresora térmica de red</strong> con su dirección IP, por ejemplo <span class="mono">192.168.1.50</span> y el puerto <span class="mono">9100</span>. Solo se aceptan direcciones de tu red local. Sin impresora, la comanda igual aparece en la pantalla de cocina. La de <strong>Caja</strong> imprime el ticket de pago al cobrar; sin ella, el ticket se imprime desde el navegador.</p>
     ${table(["ESTACIÓN", "DIRECCIÓN IP", "PUERTO", "COPIAS", "ACTIVA", ""], rows.map((p) => `<tr data-st="${p.station}"><td><strong>${esc(p.station[0].toUpperCase() + p.station.slice(1))}</strong></td>
       <td><input class="pr-host" value="${esc(p.host)}" placeholder="192.168.1.50" inputmode="decimal" autocomplete="off" /></td><td><input class="pr-port" type="number" value="${p.port}" min="1" max="65535" /></td>
       <td><input class="pr-copies" type="number" value="${p.copies}" min="1" max="3" /></td><td><input class="pr-active" type="checkbox" ${p.active || !p.host ? "checked" : ""} /></td>

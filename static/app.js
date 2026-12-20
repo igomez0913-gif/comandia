@@ -42,7 +42,7 @@ const slug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toL
 const seriesLabel = (s) => `${s.code === s.name ? s.name : `${s.code} · ${s.name}`} · siguiente ${s.current}`;
 const pill = (s) => `<span class="pill ${slug(s)}">${esc(s)}</span>`;
 const can = (...perms) => !!user && perms.some((p) => (user.permissions || []).includes(p));
-const NAV_PERMS = { salon: ["mesas"], cocina: ["cocina", "mesas"], restaurante: ["salones", "catalogo", "config", "inventario", "ver_costos"], bodegas: ["inventario", "catalogo"], catalogo: ["catalogo"], proveedores: ["compras"], bancos: ["bancos"], reportes: ["reportes"], config: ["config", "usuarios"], cxc: ["cobrar", "reportes"], caja: ["cobrar", "reportes"], bitacora: ["bitacora"], cxp: ["compras", "bancos"], conteo: ["inventario"], reabastecer: ["compras"], etiquetas: ["catalogo", "inventario"], };
+const NAV_PERMS = { servicio: ["mesas", "cobrar", "cocina", "catalogo", "precios", "usuarios", "reportes", "cierre_periodo"], salon: ["mesas"], cocina: ["cocina", "mesas"], restaurante: ["salones", "catalogo", "config", "inventario", "ver_costos"], bodegas: ["inventario", "catalogo"], catalogo: ["catalogo"], proveedores: ["compras"], bancos: ["bancos"], reportes: ["reportes"], config: ["config", "usuarios"], cxc: ["cobrar", "reportes"], caja: ["cobrar", "reportes"], bitacora: ["bitacora"], cxp: ["compras", "bancos"], conteo: ["inventario"], reabastecer: ["compras"], etiquetas: ["catalogo", "inventario"], };
 // Vistas que piden TODOS sus permisos (no solo uno): el punto de venta factura y cobra a la vez.
 const NAV_ALL = { pos: ["facturar", "cobrar"] };
 const canAll = (...perms) => perms.every((p) => can(p));
@@ -324,7 +324,13 @@ async function printHtml(html) {
 
 const LEGEND = "La factura es beneficio de todos, ¡Exíjala!";
 
-async function printTicket(id) {
+/** Ticket de pago: sale en la impresora térmica de caja si está configurada (Restaurante › Impresoras › Caja); si no hay, o no responde, se imprime desde el navegador. */
+async function printTicket(id, { thermal = true } = {}) {
+  if (thermal) {
+    try { await api(`/api/documents/${id}/ticket`, { method: "POST" }); toast("Ticket enviado a la impresora de caja"); return; } catch (err) {
+      if (!/impresora de caja configurada/.test(err.message)) alertPopup(`El ticket no salió en la impresora de caja (${err.message}). Se abre para imprimirlo desde este equipo.`, "Impresora de caja sin respuesta");
+    }
+  }
   const { document: d, company: c } = await api("/api/documents/" + id);
   const fiscal = d.kind !== "cotizacion";
   const lines = d.items.map((i) => `<p>${esc(i.description)}<br>${i.qty} x ${money(i.price)}${i.discount ? ` − desc. ${money(i.discount)}` : ""} = ${money(i.total)}</p>`).join("");
@@ -508,6 +514,7 @@ function applyTheme(theme) {
 }
 applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 $("#theme").onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+$("#clock").onclick = () => clockModal().catch((e) => toast(e.message, "err"));  // asistencia: cada quien marca su entrada y salida (servicio.js)
 $("#mypin").onclick = () => openModal(user.has_pin ? "Cambiar mi PIN de autorización" : "Crear mi PIN de autorización", [
   { name: "info", type: "info", full: true, html: "Con este PIN apruebas en la caja lo que cajeros y vendedores no pueden hacer solos: descuentos y ventas al crédito a clientes con mora o sin crédito disponible. Es personal: la bitácora registra quién autorizó cada cosa." },
   { name: "password", label: "Tu clave de ingreso", type: "password", full: true, required: true, autocomplete: "current-password" },
@@ -603,7 +610,7 @@ async function render() {
     const views = {
       inicio: renderHome, ventas: (r) => renderDocs(r, ""), cxc: (r) => renderDocs(r, "cxc"), inventario: (r) => renderProducts(r, q),
       bodegas: renderWarehouses, catalogo: renderCatalog, clientes: (r) => renderClients(r, q), proveedores: renderSuppliers,
-      bancos: renderBanks, reportes: renderReports, config: renderSettings, caja: renderCashClose, bitacora: renderAudit, pos: renderPos, cxp: renderPayables, conteo: renderCounts, etiquetas: renderLabels, reabastecer: renderReplenish, salon: renderSalon, cocina: renderKitchen, restaurante: renderRestaurant,
+      bancos: renderBanks, reportes: renderReports, config: renderSettings, caja: renderCashClose, bitacora: renderAudit, pos: renderPos, cxp: renderPayables, conteo: renderCounts, etiquetas: renderLabels, reabastecer: renderReplenish, salon: renderSalon, cocina: renderKitchen, restaurante: renderRestaurant, servicio: renderService,
     };
     await (views[view] || renderHome)(root);
   } catch (err) { root.innerHTML = `<div class="card"><p>${esc(err.message)}</p></div>`; }
@@ -1293,7 +1300,7 @@ async function productForm(p) {
     <label>Departamento<select name="department_id">${cat.departments.map((d) => `<option value="${d.id}" ${d.id === deptId ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>
     <label>Categoría<select name="category_id">${catOptions(deptId, p?.category_id)}</select></label>
     ${fieldHtml({ name: "base_unit", label: "Unidad base", value: p?.base_unit || "und", required: true })}
-    ${fieldHtml({ name: "tax_treatment", label: "ISV", type: "select", options: TAX_OPTIONS, value: p?.tax_treatment || "gravado15" })}
+    ${fieldHtml({ name: "tax_treatment", label: "ISV", type: "select", options: TAX_OPTIONS, value: p?.tax_treatment || "gravado15", hint: "Cerveza, licores y cigarrillos: ISV 18%" })}
     ${fieldHtml({ name: "kind", label: "Tipo", type: "select", options: KIND_OPTIONS, value: p?.kind || "producto", hint: "Platillo: se vende y su receta descuenta insumos. Insumo: ingrediente que se compra. Elaborado: se prepara con una orden de preparación." })}
     ${fieldHtml({ name: "station", label: "Estación de preparación", type: "select", options: STATION_OPTIONS, value: p?.station || "" })}
     ${fieldHtml({ name: "cost", label: "Costo (por unidad base)", type: "number", step: "0.01", min: 0, value: p?.cost ?? 0 })}

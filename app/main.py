@@ -39,7 +39,10 @@ log = get_logger("comandia")
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DEFAULT_SECRET = "comandia-cambia-esta-clave"
-SECRET = os.environ.get("COMANDIA_SECRET", DEFAULT_SECRET)
+# La clave firma las sesiones y cifra la clave del correo. Sin COMANDIA_SECRET (o vacía) queda la de ejemplo, y con ella el sistema no arranca
+# salvo en modo de desarrollo (COMANDIA_DEV=1): quien conozca la clave de ejemplo podría fabricar una sesión de Master.
+SECRET = os.environ.get("COMANDIA_SECRET") or DEFAULT_SECRET
+MIN_SECRET_LEN = 32  # iniciar.bat, iniciar.sh y el servidor generan 64 caracteres; Comandia.exe ya rechaza un .secret más corto
 ALGO = "HS256"
 # Honduras es UTC-6 todo el año (sin horario de verano). Se puede cambiar con COMANDIA_TZ_OFFSET.
 TZ_OFFSET = float(os.environ.get("COMANDIA_TZ_OFFSET", "-6"))
@@ -66,6 +69,7 @@ PERMISSIONS = {
     "mesas": "Abrir cuentas, tomar pedidos y enviarlos a cocina (salón)",
     "salones": "Diseñar los salones y el plano de mesas",
     "cocina": "Ver la pantalla de cocina o barra y marcar los platillos como listos",
+    "cierre_periodo": "Cerrar el mes contable (después nada de ese mes se anula ni se cambia)",
 }
 _ALL = tuple(PERMISSIONS)
 ROLE_DEFS = {
@@ -83,7 +87,7 @@ ROLE_DEFS = {
     },
     "Contador": {
         "desc": "Contabilidad: reportes y libros SAR, compras, bancos, costos y cobros. No factura ni toca inventario.",
-        "perms": ("cobrar", "clientes", "credito", "ver_costos", "compras", "bancos", "reportes"),
+        "perms": ("cobrar", "clientes", "credito", "ver_costos", "compras", "bancos", "reportes", "cierre_periodo"),
     },
     "Cajero": {
         "desc": "Caja: factura, cotiza y cobra. No anula, no cambia precios, no ve costos.",
@@ -366,6 +370,8 @@ class Product(Base):
     tax_treatment = Column(String(20), default="gravado15")  # gravado15, gravado18, exento, exonerado
     kind = Column(String(12), default="producto")  # producto (se compra y se vende), platillo (se vende; su receta descuenta insumos), insumo (ingrediente), elaborado (se produce con una orden de preparación)
     station = Column(String(20), default="")  # estación donde se prepara (cocina, barra, parrilla...): a dónde va su comanda
+    sold_out = Column(Integer, default=0)  # agotado («86»): el salón no lo puede pedir hasta que la cocina lo vuelva a activar
+    portions_left = Column(Numeric(12, 2), nullable=True)  # porciones que quedan hoy (vacío = sin límite); al llegar a 0 queda agotado
     department = relationship("Department")
     category = relationship("Category")
     presentations = relationship("Presentation", cascade="all, delete-orphan")
@@ -1682,6 +1688,20 @@ NEW_COLUMNS = [
     ("clients", "credit_limit", "DECIMAL(12,2) DEFAULT 0"),
     ("clients", "block_overdue", "INTEGER DEFAULT 1"),
     ("documents", "credit_auth", "VARCHAR(120) DEFAULT ''"),
+    # v1.1: pedidos para llevar y a domicilio, y la reserva con la que se sentó a la cuenta
+    ("tabs", "kind", "VARCHAR(10) DEFAULT 'mesa'"),
+    ("tabs", "phone", "VARCHAR(30) DEFAULT ''"),
+    ("tabs", "address", "VARCHAR(255) DEFAULT ''"),
+    ("tabs", "promised_at", "DATETIME NULL"),
+    ("tabs", "delivery_status", "VARCHAR(12) DEFAULT ''"),
+    ("tabs", "courier", "VARCHAR(120) DEFAULT ''"),
+    ("tabs", "dispatched_at", "DATETIME NULL"),
+    ("tabs", "delivered_at", "DATETIME NULL"),
+    ("tabs", "reservation_id", "INTEGER NULL"),
+    # v1.1: platillos agotados y porciones del día
+    ("products", "sold_out", "INTEGER DEFAULT 0"),
+    ("products", "portions_left", "DECIMAL(12,2) NULL"),
+    ("tab_lines", "promo", "VARCHAR(80) DEFAULT ''"),
 ]
 
 
@@ -1760,11 +1780,43 @@ def encrypt_stored_secrets(db: Session):
         db.commit()
 
 
+def secret_problem(secret: str) -> str:
+    """Por qué una clave no sirve para un cliente real ("" si sirve)."""
+    if not secret or secret == DEFAULT_SECRET or DEFAULT_SECRET in secret:
+        return "no hay COMANDIA_SECRET y se usaría la clave de ejemplo"
+    if len(secret) < MIN_SECRET_LEN:
+        return f"COMANDIA_SECRET tiene {len(secret)} caracteres y se piden al menos {MIN_SECRET_LEN}"
+    if len(set(secret)) < 8:
+        return "COMANDIA_SECRET repite casi siempre el mismo carácter"
+    return ""
+
+
+def check_secret(secret: Optional[str] = None, dev: Optional[bool] = None):
+    """Impide arrancar con la clave de ejemplo o una clave débil. Solo COMANDIA_DEV=1 (desarrollo en un equipo propio) lo deja pasar con aviso."""
+    secret = SECRET if secret is None else secret
+    dev = os.environ.get("COMANDIA_DEV") == "1" if dev is None else dev
+    problem = secret_problem(secret)
+    if not problem:
+        return
+    if dev:
+        log.warning("Modo de desarrollo: %s. Nunca uses COMANDIA_DEV=1 en un cliente.", problem)
+        print(f"AVISO (modo de desarrollo): {problem}. Nunca uses COMANDIA_DEV=1 en un cliente.")
+        return
+    log.error("No se inicia: %s.", problem)
+    print("\n==========================================================")
+    print(" COMANDIA NO SE INICIA: FALTA LA CLAVE PROPIA DE ESTE EQUIPO")
+    print(f" {problem}.")
+    print(" Inícialo con Comandia.exe, iniciar.bat o iniciar.sh: crean el archivo .secret")
+    print(" y lo cargan solos. Si lo inicias a mano, define COMANDIA_SECRET con")
+    print(' python -c "import secrets;print(secrets.token_hex(32))"')
+    print(" y guarda esa clave: sin ella no se lee la clave del correo guardada.")
+    print("==========================================================\n")
+    raise RuntimeError(f"Comandia no se inicia: {problem}. Define COMANDIA_SECRET (al menos {MIN_SECRET_LEN} caracteres al azar).")
+
+
 def startup():
     log.info("Iniciando Comandia %s · base de datos: %s", app.version, DB_URL.split("://", 1)[0])
-    if SECRET == DEFAULT_SECRET:
-        log.warning("Usa la clave por defecto. Define COMANDIA_SECRET antes de poner Comandia en producción.")
-        print("AVISO: usa la clave por defecto. Define COMANDIA_SECRET antes de poner Comandia en producción.")
+    check_secret()
     try:
         Base.metadata.create_all(engine)
     except Exception as exc:  # mensaje claro cuando MySQL no responde o la clave no sirve
@@ -2716,6 +2768,8 @@ def product_out(db: Session, p: Product, costs: bool = True) -> dict:
         "category_id": p.category_id, "category": p.category.name if p.category else "",
         "base_unit": p.base_unit, "cost": round(effective_cost(db, p), 2) if costs else None, "price": money(p.price),
         "kind": p.kind or "producto", "station": p.station or "", "sellable": (p.kind or "producto") in SELLABLE_KINDS,
+        "sold_out": bool(p.sold_out) or (p.portions_left is not None and float(p.portions_left) <= 0),
+        "portions_left": float(p.portions_left) if p.portions_left is not None else None,
         "price_2": money(p.price_2 or 0), "price_3": money(p.price_3 or 0), "price_4": money(p.price_4 or 0),
         "prices": [price_for_level(p, n) for n in PRICE_LEVELS],
         "min_stock": money(p.min_stock), "tax_treatment": p.tax_treatment,
@@ -3769,6 +3823,9 @@ def void_document(did: int, db: Session = Depends(get_db), user: User = Depends(
         raise HTTPException(404, "Documento no encontrado")
     if d.status in ("Anulada", "Cancelada"):
         raise HTTPException(400, "El documento ya está anulado")
+    if d.kind != "cotizacion":  # una factura o nota de un mes cerrado ya se declaró: se corrige con una nota de hoy
+        from app.periodos import ensure_period_open
+        ensure_period_open(db, d.issued_at, f"anular {d.number}")
     if d.kind == "cotizacion":
         if d.status == "Facturada":
             raise HTTPException(400, "La cotización ya se facturó")
@@ -4466,6 +4523,8 @@ def receive_purchase(pid: int, db: Session = Depends(get_db), user: User = Depen
         raise HTTPException(404, "Compra no encontrada")
     if p.status != "Pendiente":
         raise HTTPException(400, "Solo se reciben compras pendientes")
+    from app.periodos import ensure_period_open
+    ensure_period_open(db, p.issued_at, f"recibir la compra {p.number}")
     receive_purchase_stock(db, p)
     p.status = "Recibida"
     audit(db, user, "Recibió compra", f"{p.number} · L {money(p.total):,.2f}", "compra", p.id)
@@ -4484,6 +4543,9 @@ def void_purchase(pid: int, db: Session = Depends(get_db), user: User = Depends(
         raise HTTPException(400, "La compra tiene pagos registrados al proveedor. No se puede anular.")
     if p.returns:
         raise HTTPException(400, "La compra tiene devoluciones registradas. No se puede anular.")
+    if p.status == "Recibida":  # una orden pendiente no está en el libro de compras: esa sí se anula aunque el mes esté cerrado
+        from app.periodos import ensure_period_open
+        ensure_period_open(db, p.issued_at, f"anular la compra {p.number}")
     if p.status == "Recibida":
         for it in p.items:
             adjust_stock(db, it.product_id, p.warehouse_id, -float(it.qty) * float(it.factor), f"Anulación compra {p.number}")
@@ -5714,6 +5776,6 @@ def service_worker():
                         headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
 
 
-from app import restaurante, salon, cocina  # noqa: E402,F401  (recetas, descriptivos, preparación y salón; usan lo definido arriba)
+from app import restaurante, salon, cocina, servicio, periodos, carta, asistencia  # noqa: E402,F401  (recetas, salón, cocina, reservas y domicilio, cierre de período, agotados y promociones, asistencia; usan lo definido arriba)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

@@ -40,6 +40,7 @@
       <button class="nav-btn active" data-view="inicio" data-perm="reportes facturar cobrar compras bancos config usuarios inventario catalogo ver_costos">Inicio</button>
       <button class="nav-btn" data-view="salon" data-perm="mesas">Salón</button>
       <button class="nav-btn" data-view="cocina" data-perm="cocina mesas">Cocina y barra</button>
+      <button class="nav-btn" data-view="servicio" data-perm="mesas cobrar cocina catalogo precios usuarios reportes cierre_periodo">Servicio</button>
       <button class="nav-btn" data-view="restaurante" data-perm="salones catalogo config inventario ver_costos">Restaurante</button>
       <button class="nav-btn" data-view="pos" data-perm-all="facturar cobrar">Punto de venta</button>
       <button class="nav-btn" data-view="ventas" data-perm="cotizar facturar cobrar anular reportes">Ventas <i class="badge" id="badge-sales">0</i></button>
@@ -77,7 +78,7 @@
           <span class="kbd">Ctrl K</span>
           <div id="results" class="results"></div>
         </div>
-        <button class="conn online" id="conn" type="button" title="Estado de la base de datos"><span class="conn-dot" aria-hidden="true"></span><span id="conn-text">BD en línea</span><span id="conn-pending" class="conn-badge hidden"></span></button><button class="plan-badge hidden" id="plan-badge" type="button" title="Licencia y módulos"></button><button class="plan-badge pill-btn hidden" id="mypin" type="button" title="PIN para autorizar descuentos de cajeros y vendedores">PIN</button><button class="plan-badge pill-btn" id="chpass" type="button" title="Cambiar mi clave">Clave</button>
+        <button class="conn online" id="conn" type="button" title="Estado de la base de datos"><span class="conn-dot" aria-hidden="true"></span><span id="conn-text">BD en línea</span><span id="conn-pending" class="conn-badge hidden"></span></button><button class="plan-badge hidden" id="plan-badge" type="button" title="Licencia y módulos"></button><button class="plan-badge pill-btn hidden" id="mypin" type="button" title="PIN para autorizar descuentos de cajeros y vendedores">PIN</button><button class="plan-badge pill-btn" id="chpass" type="button" title="Cambiar mi clave">Clave</button><button class="plan-badge pill-btn" id="clock" type="button" title="Marcar mi entrada o salida">Asistencia</button>
         <div class="userchip">
           <div class="avatar" id="avatar">LM</div>
           <div><strong id="uname">Luis Mendoza</strong><small id="urole">Administrador</small></div>
@@ -105,6 +106,7 @@
   <script src="/static/salon.js?v=1.0.0"></script>
   <script src="/static/cocina.js?v=1.0.0"></script>
   <script src="/static/restaurante.js?v=1.0.0"></script>
+  <script src="/static/servicio.js?v=1.0.0"></script>
   <script src="/static/atajos.js?v=1.0.0"></script>
 </body>
 </html>
