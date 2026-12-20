@@ -69,7 +69,7 @@ def test_promocion_rebaja_el_precio_al_pedir(client, auth, login, rest):
     t = open_tab(client, mesero, rest)
     tab = add(client, mesero, t, rest["cola"], 2)
     ln = tab["lines"][-1]
-    assert ln["unit_price"] == 24 and "Happy hour −20%" in ln["description"] and tab["total"] == 48
+    assert ln["unit_price"] == 24 and "Happy hour -20%" in ln["description"] and tab["total"] == 48
     tab = add(client, mesero, t, rest["burger"], 1)  # la hamburguesa no está en promoción
     assert tab["lines"][-1]["unit_price"] == 100
     pr = r.json()
@@ -85,9 +85,13 @@ def test_promocion_rebaja_el_precio_al_pedir(client, auth, login, rest):
     # la factura dice la promoción en la línea rebajada, y solo en esa
     doc_id = client.get(f"/api/tabs/{t['id']}", headers=auth).json()["settlements"][0]["document_id"]
     items = client.get(f"/api/documents/{doc_id}", headers=auth).json()["document"]["items"]
-    promo_lines = [i for i in items if "Happy hour −20%" in i["description"]]
+    promo_lines = [i for i in items if "Happy hour -20%" in i["description"]]
     assert len(promo_lines) == 1 and promo_lines[0]["price"] == 24 and promo_lines[0]["qty"] == 2
     assert all("Happy hour" not in i["description"] for i in items if i["price"] in (100, 30))
+    # el PDF de la factura (fuente latin-1) y la comanda impresa (cp858) no pierden ningún signo de la promoción
+    from app import cocina, pdf
+    assert pdf.t("Refresco · Happy hour −20%") == "Refresco · Happy hour -20%"
+    assert b"?" not in cocina._text("Refresco · Happy hour −20% “sin hielo”")
 
 
 def test_validaciones_de_promocion(client, auth, rest):

@@ -70,6 +70,8 @@ def send_to_printer(host: str, port: int, data: bytes, timeout: float = PRINT_TI
 
 
 def _text(s: str) -> bytes:
+    for bad, good in (("−", "-"), ("—", "-"), ("–", "-"), ("“", '"'), ("”", '"'), ("’", "'")):  # signos que la página de códigos no tiene
+        s = s.replace(bad, good)
     return s.encode("cp858", errors="replace")  # página de códigos con acentos y ñ (ESC t 19)
 
 

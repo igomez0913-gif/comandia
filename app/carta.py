@@ -157,7 +157,7 @@ def apply_promotion(db: Session, product: Product, unit_price: Decimal) -> tuple
     if pr is None:
         return unit_price, ""
     price = (unit_price * (Decimal("100") - Decimal(str(pr.percent))) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return price, f"{pr.name} −{float(pr.percent):g}%"
+    return price, f"{pr.name} -{float(pr.percent):g}%"  # guion simple: el «−» no existe en la fuente del PDF ni en la impresora térmica
 
 
 class PromotionIn(BaseModel):
