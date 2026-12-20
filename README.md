@@ -47,6 +47,17 @@ Varias computadoras en la red (HTTPS propio, inicio automático): **[servidor/GU
 - **Caja:** cobra toda la cuenta, por comensal o por consumos; propina sugerida, pago dividido y cambio. Emite la factura SAR, descuenta los ingredientes y cierra la cuenta en una sola operación.
   Abre y cierra **turnos de caja** con cuadre por forma de pago (las propinas entran a lo esperado).
 - **Gerencia:** reportes y libros SAR, **productos anulados**, rentabilidad, cuentas por pagar, bancos y bitácora de auditoría.
+- **Servicio** (pantalla nueva):
+  - **Para llevar y a domicilio:** se crean desde el salón o desde Servicio con cliente, teléfono, dirección y hora prometida; la comanda sale marcada PARA LLEVAR o A DOMICILIO.
+    El tablero sigue la entrega (pendiente → listo → en camino → entregado), avisa de lo atrasado y de lo entregado sin cobrar (pago contra entrega).
+  - **Reservas:** a nombre de quién, cuántos, cuándo y en qué mesas; no deja dos reservas en la misma mesa a horas que se cruzan. El plano del salón avisa de la próxima reserva
+    y **Sentar** abre la cuenta con su nombre y comensales.
+  - **Lista de espera:** en orden de llegada, con el tiempo prometido y la espera promedio del día; **Sentar** abre la cuenta.
+  - **Agotados («86») y porciones:** la cocina marca lo que se acabó o cuántas porciones quedan; el salón no lo puede pedir y cada envío a cocina descuenta porciones.
+  - **Promociones por horario (happy hour):** rebaja por platillo o departamento, ciertos días y horas (también de noche, cruzando la medianoche); se aplica sola al pedir.
+  - **Asistencia:** cada usuario marca entrada y salida con el botón **Asistencia** de la barra superior; la gerencia ve las horas por persona y cierra jornadas olvidadas.
+  - **Cierre de mes:** congela el mes con su resumen (ventas, ISV, cobros, propinas, compras). Desde entonces no se anula ninguna factura, nota ni compra de ese mes
+    (se corrige con un documento de hoy). Se cierra en orden; solo un **Master** reabre el último mes, con clave y motivo.
 
 | Rol | Qué hace |
 |---|---|
@@ -54,7 +65,7 @@ Varias computadoras en la red (HTTPS propio, inicio automático): **[servidor/GU
 | **Mesero** | Abre cuentas, pide, envía, cambia/une mesas. No cobra ni ve costos; anular lo enviado necesita PIN. |
 | **Cajero** | Cobra, abre y cierra su turno. |
 | **Cocina** | Solo su pantalla de comandas. |
-| **Contador** | Reportes, libros SAR, compras, bancos y costos. |
+| **Contador** | Reportes, libros SAR, compras, bancos, costos y cierre de mes. |
 | Supervisor, Bodeguero | Gerente de turno (aprueba con PIN) y almacén. |
 
 Los permisos se aplican en el servidor, no solo ocultando botones. Se editan en `ROLE_DEFS` (`app/main.py`).
@@ -91,5 +102,6 @@ Las pruebas de interfaz usan Playwright y Chromium (se omiten solas si no están
 
 ## Estado
 
-Hecho: salón, cuentas, comandas, cocina, recetas, descriptivos, preparación, caja con propinas, SAR, servidor, respaldos y empaquetado.
-Pendiente: reservas, domicilio y para llevar, cierre de período, y la compilación protegida con Nuitka (`compilar/`, se ejecuta en Windows).
+Hecho: salón, cuentas, comandas, cocina, recetas, descriptivos, preparación, caja con propinas, SAR, servidor, respaldos y empaquetado;
+reservas, lista de espera, para llevar y domicilio, agotados y porciones, promociones por horario, asistencia y cierre de mes.
+Pendiente: la compilación protegida con Nuitka (`compilar/`, se ejecuta en Windows); pedidos en línea o por QR e integración con apps de delivery.

@@ -9,7 +9,7 @@ const SERV_TABS = [
 ];
 const DELIVERY_LABEL = { pendiente: "Pendiente", listo: "Listo", en_camino: "En camino", entregado: "Entregado" };
 const KIND_LABEL = { llevar: "Para llevar", domicilio: "A domicilio" };
-const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit" }) : "");
+const svHora = (iso) => (iso ? new Date(iso).toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit" }) : "");
 const pad2 = (n) => String(n).padStart(2, "0");
 /** «AAAA-MM-DDTHH:MM» en la hora del equipo, para los campos de fecha y hora. */
 const localInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -55,7 +55,7 @@ async function renderOrders(root) {
     const next = flow[flow.indexOf(t.delivery_status) + 1];
     return `<tr class="${t.late ? "late" : ""}"><td><strong>${esc(t.number)}</strong><br><small>${KIND_LABEL[t.kind]}</small></td>
       <td>${esc(t.name || "")}<br><small>${esc(t.phone || "")}</small>${t.kind === "domicilio" ? `<br><small>${esc(t.address)}</small>` : ""}</td>
-      <td>${t.promised_at ? hhmm(t.promised_at) : "—"}${t.late ? ` ${pill("Atrasado")}` : ""}</td><td>${money(t.total)}<br><small>${t.status === "Abierta" ? "Por cobrar" : "Cobrado"}</small></td>
+      <td>${t.promised_at ? svHora(t.promised_at) : "—"}${t.late ? ` ${pill("Atrasado")}` : ""}</td><td>${money(t.total)}<br><small>${t.status === "Abierta" ? "Por cobrar" : "Cobrado"}</small></td>
       <td>${pill(DELIVERY_LABEL[t.delivery_status] || t.delivery_status)}${t.courier ? `<br><small>${esc(t.courier)}</small>` : ""}</td>
       <td class="actions">${t.status === "Abierta" && can("mesas") ? `<button class="btn sm" data-open="${t.id}">Abrir</button>` : ""}
         ${next ? `<button class="btn sm primary" data-next="${t.id}" data-to="${next}" data-kind="${t.kind}">${DELIVERY_LABEL[next]}</button>` : ""}</td></tr>`;
@@ -113,7 +113,7 @@ async function reservationModal(r = null) {
 async function renderReservations(root) {
   servState.day = servState.day || todayIso();
   const list = await api(`/api/reservations?day=${servState.day}`);
-  const rows = list.map((r) => `<tr class="${r.late ? "late" : ""}"><td><strong>${hhmm(r.starts_at)}</strong> – ${hhmm(r.ends_at)}</td>
+  const rows = list.map((r) => `<tr class="${r.late ? "late" : ""}"><td><strong>${svHora(r.starts_at)}</strong> – ${svHora(r.ends_at)}</td>
     <td>${esc(r.name)}<br><small>${esc(r.phone)}</small></td><td>${r.guests}</td><td>${esc(r.tables.map((t) => t.name).join(", ") || "Sin mesa")}</td>
     <td>${pill(r.status)}${r.late ? " " + pill("Atrasada") : ""}${r.notes ? `<br><small>${esc(r.notes)}</small>` : ""}</td>
     <td class="actions">${["Pendiente", "Confirmada"].includes(r.status) && can("mesas") ? `<button class="btn sm primary" data-seat="${r.id}">Sentar</button>
@@ -229,11 +229,11 @@ async function clockModal() {
   const me = await api("/api/attendance/me");
   const open = me.open;
   openForm(open ? "Marcar salida" : "Marcar entrada",
-    `<p class="full">${open ? `Entraste a las <strong>${hhmm(open.clock_in)}</strong> (${fmtMin(open.minutes)}).` : "No has marcado tu entrada."} Hoy llevas ${fmtMin(me.today_minutes)}.</p>`
+    `<p class="full">${open ? `Entraste a las <strong>${svHora(open.clock_in)}</strong> (${fmtMin(open.minutes)}).` : "No has marcado tu entrada."} Hoy llevas ${fmtMin(me.today_minutes)}.</p>`
     + fieldHtml({ name: "note", label: "Nota (opcional)", full: true }),
     async (form) => {
       const r = await api("/api/attendance/clock", { method: "POST", body: { action: open ? "salida" : "entrada", note: form.elements.note.value } });
-      toast(open ? `Salida marcada: ${r.hours} h` : `Entrada marcada a las ${hhmm(r.clock_in)}`);
+      toast(open ? `Salida marcada: ${r.hours} h` : `Entrada marcada a las ${svHora(r.clock_in)}`);
     }, { submitLabel: open ? "Marcar salida" : "Marcar entrada" });
 }
 async function renderAttendance(root) {
