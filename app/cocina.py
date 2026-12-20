@@ -88,7 +88,17 @@ def render_comanda(c: Comanda, void_line: Optional[TabLine] = None, test: bool =
         mesas = ", ".join(x.table.name for x in t.tables if x.table) or (t.name or "sin mesa")
         title = "*** ANULADO ***" if void_line is not None else c.station.upper()
         out += center + bold_on + big + _text(title + "\n") + normal + bold_off + left
-        out += bold_on + _text(f"Mesa: {mesas}\n") + bold_off
+        kind = t.kind or "mesa"
+        if kind == "mesa":
+            out += bold_on + _text(f"Mesa: {mesas}\n") + bold_off
+        else:  # para llevar o a domicilio: la cocina lo empaca y lo marca bien visible
+            out += center + bold_on + big + _text(("PARA LLEVAR" if kind == "llevar" else "A DOMICILIO") + "\n") + normal + left
+            out += _text(" · ".join(x for x in (t.name, t.phone) if x) + "\n") + bold_off
+            if kind == "domicilio" and t.address:
+                for piece in _lines(t.address, 0):
+                    out += _text(piece + "\n")
+            if t.promised_at:
+                out += bold_on + _text(f"Para las {t.promised_at:%H:%M}\n") + bold_off
         out += _text(f"Cuenta {t.number}  ·  {t.waiter_name}\n{(c.created_at or now_local()):%d/%m/%Y %H:%M}   {c.number}\n")
         out += _text("-" * WIDTH + "\n")
         for ln in ([void_line] if void_line is not None else c.lines):
@@ -223,6 +233,7 @@ def _comanda_out(c: Comanda) -> dict:
     states = {ln.kds_status for ln in live}
     status = "Servida" if live and states == {"servido"} else "Lista" if live and states <= {"listo", "servido"} else "Preparando" if "preparando" in states or "listo" in states else "Pendiente"
     return {"id": c.id, "number": c.number, "station": c.station, "tab_id": t.id, "tab_number": t.number, "tables": ", ".join(x.table.name for x in t.tables if x.table),
+            "tab_kind": t.kind or "mesa", "promised_at": t.promised_at.isoformat() if t.promised_at else None,
             "tab_name": t.name, "waiter": t.waiter_name, "created_at": c.created_at.isoformat() if c.created_at else None,
             "minutes": int((now - c.created_at).total_seconds() // 60) if c.created_at else 0, "status": status,
             "printed": c.printed_at is not None, "print_error": c.print_error or "",

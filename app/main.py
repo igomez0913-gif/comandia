@@ -69,6 +69,7 @@ PERMISSIONS = {
     "mesas": "Abrir cuentas, tomar pedidos y enviarlos a cocina (salón)",
     "salones": "Diseñar los salones y el plano de mesas",
     "cocina": "Ver la pantalla de cocina o barra y marcar los platillos como listos",
+    "cierre_periodo": "Cerrar el mes contable (después nada de ese mes se anula ni se cambia)",
 }
 _ALL = tuple(PERMISSIONS)
 ROLE_DEFS = {
@@ -86,7 +87,7 @@ ROLE_DEFS = {
     },
     "Contador": {
         "desc": "Contabilidad: reportes y libros SAR, compras, bancos, costos y cobros. No factura ni toca inventario.",
-        "perms": ("cobrar", "clientes", "credito", "ver_costos", "compras", "bancos", "reportes"),
+        "perms": ("cobrar", "clientes", "credito", "ver_costos", "compras", "bancos", "reportes", "cierre_periodo"),
     },
     "Cajero": {
         "desc": "Caja: factura, cotiza y cobra. No anula, no cambia precios, no ve costos.",
@@ -1685,6 +1686,16 @@ NEW_COLUMNS = [
     ("clients", "credit_limit", "DECIMAL(12,2) DEFAULT 0"),
     ("clients", "block_overdue", "INTEGER DEFAULT 1"),
     ("documents", "credit_auth", "VARCHAR(120) DEFAULT ''"),
+    # v1.1: pedidos para llevar y a domicilio, y la reserva con la que se sentó a la cuenta
+    ("tabs", "kind", "VARCHAR(10) DEFAULT 'mesa'"),
+    ("tabs", "phone", "VARCHAR(30) DEFAULT ''"),
+    ("tabs", "address", "VARCHAR(255) DEFAULT ''"),
+    ("tabs", "promised_at", "DATETIME NULL"),
+    ("tabs", "delivery_status", "VARCHAR(12) DEFAULT ''"),
+    ("tabs", "courier", "VARCHAR(120) DEFAULT ''"),
+    ("tabs", "dispatched_at", "DATETIME NULL"),
+    ("tabs", "delivered_at", "DATETIME NULL"),
+    ("tabs", "reservation_id", "INTEGER NULL"),
 ]
 
 
@@ -3804,6 +3815,9 @@ def void_document(did: int, db: Session = Depends(get_db), user: User = Depends(
         raise HTTPException(404, "Documento no encontrado")
     if d.status in ("Anulada", "Cancelada"):
         raise HTTPException(400, "El documento ya está anulado")
+    if d.kind != "cotizacion":  # una factura o nota de un mes cerrado ya se declaró: se corrige con una nota de hoy
+        from app.periodos import ensure_period_open
+        ensure_period_open(db, d.issued_at, f"anular {d.number}")
     if d.kind == "cotizacion":
         if d.status == "Facturada":
             raise HTTPException(400, "La cotización ya se facturó")
@@ -4501,6 +4515,8 @@ def receive_purchase(pid: int, db: Session = Depends(get_db), user: User = Depen
         raise HTTPException(404, "Compra no encontrada")
     if p.status != "Pendiente":
         raise HTTPException(400, "Solo se reciben compras pendientes")
+    from app.periodos import ensure_period_open
+    ensure_period_open(db, p.issued_at, f"recibir la compra {p.number}")
     receive_purchase_stock(db, p)
     p.status = "Recibida"
     audit(db, user, "Recibió compra", f"{p.number} · L {money(p.total):,.2f}", "compra", p.id)
@@ -4519,6 +4535,9 @@ def void_purchase(pid: int, db: Session = Depends(get_db), user: User = Depends(
         raise HTTPException(400, "La compra tiene pagos registrados al proveedor. No se puede anular.")
     if p.returns:
         raise HTTPException(400, "La compra tiene devoluciones registradas. No se puede anular.")
+    if p.status == "Recibida":  # una orden pendiente no está en el libro de compras: esa sí se anula aunque el mes esté cerrado
+        from app.periodos import ensure_period_open
+        ensure_period_open(db, p.issued_at, f"anular la compra {p.number}")
     if p.status == "Recibida":
         for it in p.items:
             adjust_stock(db, it.product_id, p.warehouse_id, -float(it.qty) * float(it.factor), f"Anulación compra {p.number}")
@@ -5749,6 +5768,6 @@ def service_worker():
                         headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
 
 
-from app import restaurante, salon, cocina  # noqa: E402,F401  (recetas, descriptivos, preparación y salón; usan lo definido arriba)
+from app import restaurante, salon, cocina, servicio, periodos  # noqa: E402,F401  (recetas, salón, cocina, reservas y domicilio, cierre de período; usan lo definido arriba)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

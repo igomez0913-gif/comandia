@@ -1,5 +1,5 @@
 -- Comandia 1.0.0 · Esquema COMPLETO para MySQL 8 / MariaDB 10.4+ (generado de los modelos; no lo edites a mano).
--- Crea la base, el usuario, las 42 tablas con sus llaves foráneas, únicos e índices.
+-- Crea la base, el usuario, las 45 tablas con sus llaves foráneas, únicos e índices.
 -- Úsalo en una base NUEVA y vacía (una sola vez). Comandia, al iniciar, agrega los datos iniciales (usuario administrador, empresa, catálogos).
 -- Si ya tienes una base de una versión anterior NO uses este archivo: usa actualizar-db.bat / actualizar-db.sql.
 --
@@ -157,6 +157,21 @@ CREATE TABLE IF NOT EXISTS departments (
 	UNIQUE (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- period_closes
+CREATE TABLE IF NOT EXISTS period_closes (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	period VARCHAR(7) NOT NULL, 
+	status VARCHAR(10), 
+	closed_at DATETIME, 
+	closed_by VARCHAR(120), 
+	summary TEXT, 
+	reopened_at DATETIME, 
+	reopened_by VARCHAR(120), 
+	reopen_reason VARCHAR(255), 
+	PRIMARY KEY (id), 
+	UNIQUE (period)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- printers
 CREATE TABLE IF NOT EXISTS printers (
 	station VARCHAR(20) NOT NULL, 
@@ -165,6 +180,24 @@ CREATE TABLE IF NOT EXISTS printers (
 	copies INTEGER, 
 	active INTEGER, 
 	PRIMARY KEY (station)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- reservations
+CREATE TABLE IF NOT EXISTS reservations (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	number VARCHAR(16) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	phone VARCHAR(30), 
+	guests INTEGER, 
+	starts_at DATETIME NOT NULL, 
+	minutes INTEGER, 
+	status VARCHAR(12), 
+	notes VARCHAR(255), 
+	tab_id INTEGER, 
+	created_at DATETIME, 
+	created_by VARCHAR(120), 
+	PRIMARY KEY (id), 
+	UNIQUE (number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- salons
@@ -411,6 +444,15 @@ CREATE TABLE IF NOT EXISTS tabs (
 	opened_at DATETIME, 
 	closed_at DATETIME, 
 	merged_into_id INTEGER, 
+	kind VARCHAR(10), 
+	phone VARCHAR(30), 
+	address VARCHAR(255), 
+	promised_at DATETIME, 
+	delivery_status VARCHAR(12), 
+	courier VARCHAR(120), 
+	dispatched_at DATETIME, 
+	delivered_at DATETIME, 
+	reservation_id INTEGER, 
 	PRIMARY KEY (id), 
 	UNIQUE (number), 
 	FOREIGN KEY(warehouse_id) REFERENCES warehouses (id), 
@@ -492,6 +534,16 @@ CREATE TABLE IF NOT EXISTS purchase_returns (
 	FOREIGN KEY(refund_bank_id) REFERENCES banks (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- reservation_tables
+CREATE TABLE IF NOT EXISTS reservation_tables (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	reservation_id INTEGER NOT NULL, 
+	table_id INTEGER NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(reservation_id) REFERENCES reservations (id), 
+	FOREIGN KEY(table_id) REFERENCES floor_items (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- supplier_payments
 CREATE TABLE IF NOT EXISTS supplier_payments (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
@@ -539,9 +591,9 @@ CREATE TABLE IF NOT EXISTS inventory_count_lines (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	count_id INTEGER NOT NULL, 
 	product_id INTEGER NOT NULL, 
-	expected NUMERIC(12, 2), 
-	counted NUMERIC(12, 2), 
-	applied_diff NUMERIC(12, 2), 
+	expected NUMERIC(14, 4), 
+	counted NUMERIC(14, 4), 
+	applied_diff NUMERIC(14, 4), 
 	cost NUMERIC(12, 2), 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(count_id) REFERENCES inventory_counts (id), 

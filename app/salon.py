@@ -1,7 +1,7 @@
 """Comandia · salón: salones y plano de mesas, cuentas, pedidos, cambio y unión de mesas, división de cuentas y cobro.
 
 Se carga al final de app/main.py, cuando ya existen la aplicación, los modelos y los permisos."""
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from typing import Optional
@@ -12,7 +12,7 @@ from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String, U
 from sqlalchemy.orm import Session, relationship
 
 from app.main import (
-    PAY_METHODS, STOCK_SLACK, STOCK_TOLERANCE, Base, Client, Descriptive, PosPaymentIn, PosSaleIn, ItemIn, Presentation, Product, SELLABLE_KINDS, User, Warehouse, _pos_sale, app, audit,
+    PAY_METHODS, STOCK_SLACK, TZ_OFFSET, STOCK_TOLERANCE, Base, Client, Descriptive, PosPaymentIn, PosSaleIn, ItemIn, Presentation, Product, SELLABLE_KINDS, User, Warehouse, _pos_sale, app, audit,
     authorize_with_pin, current_user, get_db, has_perm, money, next_seq_number, now_local, require, resolve_line, price_for_level,
 )
 
@@ -20,6 +20,9 @@ FLOOR_KINDS = ("mesa", "mobiliario", "planta", "pared", "piso", "puerta")
 # Formas: cuadrada, redonda, rectangular y ovalada (mesas con sillas alrededor), cabina (sofás enfrentados), barra (mostrador con bancos), alta (mesa de coctel con bancos) y sofá.
 SHAPES = ("cuadrada", "redonda", "rectangular", "ovalada", "cabina", "barra", "alta", "sofa")
 ACTIVE_LINE = ("nueva", "enviada")  # lo que todavía se debe cobrar
+TAB_KINDS = ("mesa", "llevar", "domicilio")  # en el salón (o en barra, sin mesa), para llevar (el cliente pasa a retirar) o a domicilio
+# Estado de entrega de un pedido para llevar o a domicilio, en el orden en que avanza.
+DELIVERY_FLOW = {"llevar": ("pendiente", "listo", "entregado"), "domicilio": ("pendiente", "listo", "en_camino", "entregado")}
 
 
 # ───────────────────────── Modelos ─────────────────────────
@@ -65,6 +68,15 @@ class Tab(Base):
     opened_at = Column(DateTime, default=now_local)
     closed_at = Column(DateTime, nullable=True)
     merged_into_id = Column(Integer, nullable=True)
+    kind = Column(String(10), default="mesa")  # mesa, llevar o domicilio (ver TAB_KINDS)
+    phone = Column(String(30), default="")  # teléfono del cliente (para llevar y domicilio)
+    address = Column(String(255), default="")  # dirección de entrega (domicilio)
+    promised_at = Column(DateTime, nullable=True)  # hora prometida de entrega o de retiro
+    delivery_status = Column(String(12), default="")  # pendiente, listo, en_camino (solo domicilio) o entregado; vacío en el salón
+    courier = Column(String(120), default="")  # repartidor
+    dispatched_at = Column(DateTime, nullable=True)
+    delivered_at = Column(DateTime, nullable=True)
+    reservation_id = Column(Integer, nullable=True)  # la reserva con la que se sentó a esta cuenta
     lines = relationship("TabLine", cascade="all, delete-orphan", order_by="TabLine.id")
     tables = relationship("TabTable", cascade="all, delete-orphan")
     client = relationship("Client")
@@ -213,6 +225,8 @@ def _item_out(db: Session, it: FloorItem) -> dict:
         t = open_tab_of_table(db, it.id)
         out["tab"] = {"id": t.id, "number": t.number, "total": tab_total(t), "waiter": t.waiter_name, "guests": t.guests, "opened_at": t.opened_at.isoformat(), "minutes": _minutes(t.opened_at),
                       "pending": sum(1 for ln in t.lines if ln.status == "nueva"), "tables": [x.table_id for x in t.tables]} if t else None
+        from app.servicio import next_reservation_of_table  # se carga después de este módulo
+        out["reservation"] = next_reservation_of_table(db, it.id)
     return out
 
 
@@ -329,7 +343,12 @@ def _tab_out(db: Session, t: Tab, detail: bool = True) -> dict:
            "opened_at": t.opened_at.isoformat() if t.opened_at else None, "minutes": _minutes(t.opened_at), "closed_at": t.closed_at.isoformat() if t.closed_at else None,
            "tables": [{"id": x.table_id, "name": x.table.name if x.table else "", "salon_id": x.table.salon_id if x.table else None} for x in t.tables],
            "total": tab_total(t), "lines_count": sum(1 for ln in t.lines if ln.status in ACTIVE_LINE), "pending": sum(1 for ln in t.lines if ln.status == "nueva"),
-           "client_id": t.client_id, "warehouse_id": t.warehouse_id, "notes": t.notes or ""}
+           "client_id": t.client_id, "warehouse_id": t.warehouse_id, "notes": t.notes or "", "kind": t.kind or "mesa", "reservation_id": t.reservation_id}
+    if (t.kind or "mesa") != "mesa":
+        out.update({"phone": t.phone or "", "address": t.address or "", "promised_at": t.promised_at.isoformat() if t.promised_at else None,
+                    "delivery_status": t.delivery_status or "pendiente", "courier": t.courier or "",
+                    "dispatched_at": t.dispatched_at.isoformat() if t.dispatched_at else None, "delivered_at": t.delivered_at.isoformat() if t.delivered_at else None,
+                    "late": bool(t.promised_at and (t.delivery_status or "pendiente") != "entregado" and now_local() > t.promised_at)})
     if detail:
         paid_groups = {x.group_id for x in t.lines if x.group_id is not None and x.status == "cobrada"}  # platos compartidos de los que ya se cobró alguna parte
         out["lines"] = [_line_out(ln, paid_groups) for ln in t.lines]
@@ -389,6 +408,31 @@ class TabIn(BaseModel):
     client_id: Optional[int] = None
     warehouse_id: Optional[int] = None
     notes: str = Field(default="", max_length=255)
+    kind: str = Field(default="mesa", max_length=10)  # mesa, llevar o domicilio
+    phone: str = Field(default="", max_length=30)
+    address: str = Field(default="", max_length=255)
+    promised_at: Optional[datetime] = None  # hora prometida (para llevar y domicilio)
+    courier: str = Field(default="", max_length=120)
+
+
+def local_naive(dt: Optional[datetime]) -> Optional[datetime]:
+    """Una hora que llega con zona (del navegador) se pasa a la hora de Honduras sin zona, como todo lo que se guarda."""
+    if dt is None or dt.tzinfo is None:
+        return dt
+    return dt.astimezone(timezone.utc).replace(tzinfo=None) + timedelta(hours=TZ_OFFSET)
+
+
+def _check_order_fields(kind: str, table_ids: list, name: str, phone: str, address: str):
+    if kind not in TAB_KINDS:
+        raise HTTPException(400, "Tipo de cuenta no válido (mesa, llevar o domicilio)")
+    if kind == "mesa":
+        return
+    if table_ids:
+        raise HTTPException(400, "Un pedido para llevar o a domicilio no ocupa mesas")
+    if not name.strip() and not phone.strip():
+        raise HTTPException(400, "Escribe el nombre o el teléfono del cliente para saber de quién es el pedido")
+    if kind == "domicilio" and not address.strip():
+        raise HTTPException(400, "Escribe la dirección de entrega del pedido a domicilio")
 
 
 def _default_warehouse(db: Session, warehouse_id: Optional[int]) -> int:
@@ -399,10 +443,12 @@ def _default_warehouse(db: Session, warehouse_id: Optional[int]) -> int:
 
 
 @app.get("/api/tabs")
-def list_tabs(status: str = "Abierta", db: Session = Depends(get_db), user: User = Depends(require("mesas", "cobrar"))):
+def list_tabs(status: str = "Abierta", kind: str = "", db: Session = Depends(get_db), user: User = Depends(require("mesas", "cobrar"))):
     q = db.query(Tab)
     if status:
         q = q.filter(Tab.status == status)
+    if kind:
+        q = q.filter(Tab.kind == kind) if kind != "mesa" else q.filter(or_(Tab.kind == "mesa", Tab.kind.is_(None)))
     return [_tab_out(db, t, detail=False) for t in q.order_by(Tab.id.desc()).limit(300).all()]
 
 
@@ -410,14 +456,20 @@ def list_tabs(status: str = "Abierta", db: Session = Depends(get_db), user: User
 def open_tab(body: TabIn, db: Session = Depends(get_db), user: User = Depends(require("mesas"))):
     if body.client_id and not db.get(Client, body.client_id):
         raise HTTPException(400, "Cliente no válido")
+    kind = (body.kind or "mesa").strip().lower()
+    _check_order_fields(kind, body.table_ids, body.name, body.phone, body.address)
     _claim_tables(db, body.table_ids)
     t = Tab(number=next_seq_number(db, Tab, Tab.number, "CU-", 6), name=body.name.strip(), guests=body.guests, client_id=body.client_id,
-            warehouse_id=_default_warehouse(db, body.warehouse_id), waiter_id=user.id, waiter_name=user.name, notes=body.notes.strip(), opened_at=now_local())
+            warehouse_id=_default_warehouse(db, body.warehouse_id), waiter_id=user.id, waiter_name=user.name, notes=body.notes.strip(), opened_at=now_local(), kind=kind)
+    if kind != "mesa":
+        t.phone, t.address, t.courier = body.phone.strip(), body.address.strip(), body.courier.strip()
+        t.promised_at, t.delivery_status = local_naive(body.promised_at), "pendiente"
     for tid in body.table_ids:
         t.tables.append(TabTable(table_id=tid))
     db.add(t)
     db.flush()
-    audit(db, user, "Abrió cuenta", f"{t.number}" + (f" · mesa(s) {', '.join(str(x.table.name) for x in t.tables if x.table)}" if t.tables else ""), "cuenta", t.id)
+    where = {"llevar": " · para llevar", "domicilio": " · a domicilio"}.get(kind, "")
+    audit(db, user, "Abrió cuenta", f"{t.number}{where}" + (f" · mesa(s) {', '.join(str(x.table.name) for x in t.tables if x.table)}" if t.tables else ""), "cuenta", t.id)
     db.commit()
     return _tab_out(db, t)
 
@@ -780,11 +832,13 @@ def move_tab(tid: int, body: MoveIn, db: Session = Depends(get_db), user: User =
     t = _get_tab(db, tid, lock=True)
     _need_open(t)
     _claim_tables(db, body.table_ids, t)
-    before = ", ".join(x.table.name for x in t.tables if x.table) or "sin mesa"
+    before = ", ".join(x.table.name for x in t.tables if x.table) or ("para llevar" if t.kind == "llevar" else "a domicilio" if t.kind == "domicilio" else "sin mesa")
     t.tables.clear()
     db.flush()
     for tbl in body.table_ids:
         t.tables.append(TabTable(table_id=tbl))
+    if (t.kind or "mesa") != "mesa":  # el cliente del pedido para llevar decidió comer aquí: la cuenta pasa al salón
+        t.kind, t.delivery_status = "mesa", ""
     db.flush()
     after = ", ".join(x.table.name for x in t.tables if x.table)
     audit(db, user, "Cambió la cuenta de mesa", f"{t.number} · {before} → {after}", "cuenta", t.id)

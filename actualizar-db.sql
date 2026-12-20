@@ -329,6 +329,47 @@ CREATE TABLE IF NOT EXISTS cash_moves (
 	FOREIGN KEY(shift_id) REFERENCES cash_shifts (id)
 ) DEFAULT CHARSET=utf8mb4;
 
+-- v1.1: reservas y cierre de período
+CREATE TABLE IF NOT EXISTS reservations (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	number VARCHAR(16) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	phone VARCHAR(30), 
+	guests INTEGER, 
+	starts_at DATETIME NOT NULL, 
+	minutes INTEGER, 
+	status VARCHAR(12), 
+	notes VARCHAR(255), 
+	tab_id INTEGER, 
+	created_at DATETIME, 
+	created_by VARCHAR(120), 
+	PRIMARY KEY (id), 
+	UNIQUE (number)
+) DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS reservation_tables (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	reservation_id INTEGER NOT NULL, 
+	table_id INTEGER NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(reservation_id) REFERENCES reservations (id), 
+	FOREIGN KEY(table_id) REFERENCES floor_items (id)
+) DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS period_closes (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	period VARCHAR(7) NOT NULL, 
+	status VARCHAR(10), 
+	closed_at DATETIME, 
+	closed_by VARCHAR(120), 
+	summary TEXT, 
+	reopened_at DATETIME, 
+	reopened_by VARCHAR(120), 
+	reopen_reason VARCHAR(255), 
+	PRIMARY KEY (id), 
+	UNIQUE (period)
+) DEFAULT CHARSET=utf8mb4;
+
 -- 2) Columnas nuevas (solo se agregan si faltan)
 DROP PROCEDURE IF EXISTS comandia_add_column;
 DELIMITER $$
@@ -414,6 +455,15 @@ CALL comandia_add_column('users', 'auth_pin', 'VARCHAR(255) DEFAULT ''''');
 CALL comandia_add_column('clients', 'credit_limit', 'DECIMAL(12,2) DEFAULT 0');
 CALL comandia_add_column('clients', 'block_overdue', 'INTEGER DEFAULT 1');
 CALL comandia_add_column('documents', 'credit_auth', 'VARCHAR(120) DEFAULT ''''');
+CALL comandia_add_column('tabs', 'kind', 'VARCHAR(10) DEFAULT ''mesa''');
+CALL comandia_add_column('tabs', 'phone', 'VARCHAR(30) DEFAULT ''''');
+CALL comandia_add_column('tabs', 'address', 'VARCHAR(255) DEFAULT ''''');
+CALL comandia_add_column('tabs', 'promised_at', 'DATETIME NULL');
+CALL comandia_add_column('tabs', 'delivery_status', 'VARCHAR(12) DEFAULT ''''');
+CALL comandia_add_column('tabs', 'courier', 'VARCHAR(120) DEFAULT ''''');
+CALL comandia_add_column('tabs', 'dispatched_at', 'DATETIME NULL');
+CALL comandia_add_column('tabs', 'delivered_at', 'DATETIME NULL');
+CALL comandia_add_column('tabs', 'reservation_id', 'INTEGER NULL');
 DROP PROCEDURE IF EXISTS comandia_add_column;
 
 -- Columnas que se hacen más precisas (cantidades facturadas a 8 decimales, existencias a 4). Solo se cambian si todavía tienen menos decimales.
@@ -463,11 +513,12 @@ UPDATE users SET role = 'Master'
    AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE role = 'Master') m);
 SET SQL_SAFE_UPDATES = @comandia_safe_updates;
 
--- 4) Comprobación: debe mostrar 1 tabla y las columnas nuevas
+-- 4) Comprobación: debe mostrar 1 tabla y las columnas nuevas (las de «tabs» son de la v1.1: para llevar, domicilio y reservas)
 SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS
  WHERE TABLE_SCHEMA = DATABASE()
    AND ((TABLE_NAME = 'audit_log' AND COLUMN_NAME = 'id')
         OR COLUMN_NAME IN ('ref_document_id', 'user_id', 'user_name', 'price_level', 'price_names', 'price_2', 'price_3', 'price_4',
                            'backup_enabled', 'backup_hour', 'backup_keep', 'backup_dir',
-                           'kind', 'station', 'prices_include_tax', 'share', 'group_id', 'orig_guest', 'exonerated', 'exo_registry', 'sag_registry', 'oce_number', 'smtp_host', 'received_date', 'discount', 'discount_auth', 'auth_pin', 'credit_limit', 'block_overdue', 'credit_auth', 'offline_id', 'install_id'))
+                           'kind', 'station', 'prices_include_tax', 'share', 'group_id', 'orig_guest', 'exonerated', 'exo_registry', 'sag_registry', 'oce_number', 'smtp_host', 'received_date', 'discount', 'discount_auth', 'auth_pin', 'credit_limit', 'block_overdue', 'credit_auth', 'offline_id', 'install_id',
+                           'phone', 'address', 'promised_at', 'delivery_status', 'courier', 'dispatched_at', 'delivered_at', 'reservation_id'))
  ORDER BY TABLE_NAME, COLUMN_NAME;
