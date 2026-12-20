@@ -418,7 +418,10 @@ async function payModal(opts = {}) {
     const r = await api(`/api/tabs/${t.id}/pay`, { method: "POST", body });
     try { localStorage.setItem("comandia_tip_pct", $(".pay-tip .on")?.dataset.tip || "0"); } catch (e) { /* nada */ }
     toast(r.closed ? `Cuenta cobrada · ${r.document.number}${r.document.change ? ` · cambio ${money(r.document.change)}` : ""}` : `Cobro parcial · ${r.document.number}`);
-    if (pref === "carta") safePrint(printDoc, r.document.id); else if (pref === "ticket") safePrint(printTicket, r.document.id);
+    const rc = r.receipt || {};
+    if (rc.printed) { /* el ticket ya salió en la impresora térmica de caja */ }
+    else if (rc.configured) { alertPopup(`El ticket no salió en la impresora de caja (${rc.error}). Se abre para imprimirlo desde este equipo.`, "Impresora de caja sin respuesta"); safePrint((id) => printTicket(id, { thermal: false }), r.document.id); }
+    else if (pref === "carta") safePrint(printDoc, r.document.id); else if (pref === "ticket") safePrint((id) => printTicket(id, { thermal: false }), r.document.id);
     SALON.tab = r.closed ? null : r.tab; await refreshSalon();
     if (!r.closed && scope === "guest") {  // cobrado un comensal: se ofrece seguir con el siguiente
       const left = [...new Set(r.tab.lines.filter((l) => ["nueva", "enviada"].includes(l.status)).map((l) => l.guest))].sort((a, b) => a - b);

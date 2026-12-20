@@ -70,9 +70,9 @@ Varias computadoras en la red (HTTPS propio, inicio automático): **[servidor/GU
 
 Los permisos se aplican en el servidor, no solo ocultando botones. Se editan en `ROLE_DEFS` (`app/main.py`).
 
-## Impresoras de comandas
+## Impresoras de comandas y de caja
 
-Térmicas de red por **IP** (ESC/POS, puerto 9100). Solo se aceptan direcciones de la red local. Si una impresora falla, el pedido sale igual: la comanda queda en la pantalla de cocina y se puede **reimprimir**.
+Térmicas de red por **IP** (ESC/POS, puerto 9100). Solo se aceptan direcciones de la red local. La impresora de **Caja** imprime el **ticket de pago al cobrar** (mismo formato del ticket de la pantalla, con CAI, ISV y pagos); sin ella, o si no responde, el ticket se imprime desde el navegador. El botón *Ticket* de Ventas también usa la de caja. La factura tamaño carta sigue en Ventas › Imprimir. Si una impresora falla, el pedido sale igual: la comanda queda en la pantalla de cocina y se puede **reimprimir**.
 Probado con una impresora simulada; al instalar, usa **Imprimir prueba** y revisa el corte y los acentos en tu modelo.
 
 ## Licencias

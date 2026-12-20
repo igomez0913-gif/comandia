@@ -79,7 +79,7 @@ def order(client, auth, rest, mesa="1"):  # noqa: F811
 
 # ───────────────────────── configuración de impresoras ─────────────────────────
 def test_configurar_impresoras_solo_en_la_red_local(client, auth, login, rest):  # noqa: F811
-    assert [p["station"] for p in client.get("/api/printers", headers=auth).json()] == ["cocina", "barra", "parrilla", "postres", "otra"]
+    assert [p["station"] for p in client.get("/api/printers", headers=auth).json()] == ["cocina", "barra", "parrilla", "postres", "otra", "caja"]
     put = lambda **b: client.put("/api/printers", json={"station": "cocina", **b}, headers=auth)
     assert put(host="192.168.1.50").json() == {"station": "cocina", "host": "192.168.1.50", "port": 9100, "copies": 1, "active": True}
     assert put(host="10.0.0.7", port=9101, copies=2).status_code == 200

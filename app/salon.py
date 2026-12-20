@@ -1049,7 +1049,9 @@ def pay_tab(tid: int, body: PayIn, db: Session = Depends(get_db), user: User = D
         t.status, t.closed_at = "Cerrada", now_local()
     audit(db, user, "Cobró cuenta" if closed else "Cobró parte de la cuenta", f"{t.number} · {doc['number']} · L {doc['total']:,.2f}" + (f" · propina L {body.tip:,.2f}" if body.tip else ""), "cuenta", t.id)
     db.commit()
-    return {"document": doc, "tab": _tab_out(db, t), "closed": closed, "tip": round(body.tip, 2)}
+    from app import cocina  # se carga después que el salón
+    receipt = cocina.print_receipt(db, doc["id"])  # ticket térmico en la impresora de caja; si falla, el cobro ya quedó y la pantalla lo ofrece en el navegador
+    return {"document": doc, "tab": _tab_out(db, t), "closed": closed, "tip": round(body.tip, 2), "receipt": receipt}
 
 
 # ───────────────────────── Reporte de productos anulados ─────────────────────────

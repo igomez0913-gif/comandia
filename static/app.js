@@ -324,7 +324,13 @@ async function printHtml(html) {
 
 const LEGEND = "La factura es beneficio de todos, ¡Exíjala!";
 
-async function printTicket(id) {
+/** Ticket de pago: sale en la impresora térmica de caja si está configurada (Restaurante › Impresoras › Caja); si no hay, o no responde, se imprime desde el navegador. */
+async function printTicket(id, { thermal = true } = {}) {
+  if (thermal) {
+    try { await api(`/api/documents/${id}/ticket`, { method: "POST" }); toast("Ticket enviado a la impresora de caja"); return; } catch (err) {
+      if (!/impresora de caja configurada/.test(err.message)) alertPopup(`El ticket no salió en la impresora de caja (${err.message}). Se abre para imprimirlo desde este equipo.`, "Impresora de caja sin respuesta");
+    }
+  }
   const { document: d, company: c } = await api("/api/documents/" + id);
   const fiscal = d.kind !== "cotizacion";
   const lines = d.items.map((i) => `<p>${esc(i.description)}<br>${i.qty} x ${money(i.price)}${i.discount ? ` − desc. ${money(i.discount)}` : ""} = ${money(i.total)}</p>`).join("");

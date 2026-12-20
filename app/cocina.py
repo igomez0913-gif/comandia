@@ -191,6 +191,10 @@ class PrinterIn(BaseModel):
     active: bool = True
 
 
+CASHIER = "caja"  # impresora del ticket de pago: no es una estación de cocina (ningún platillo se manda ahí)
+PRINTER_STATIONS = [s for s in STATIONS if s] + [CASHIER]
+
+
 def _printer_out(station: str, p: Optional[PrinterConfig]) -> dict:
     return {"station": station, "host": p.host if p else "", "port": p.port if p else 9100, "copies": p.copies if p else 1, "active": bool(p.active) if p else False}
 
@@ -198,14 +202,14 @@ def _printer_out(station: str, p: Optional[PrinterConfig]) -> dict:
 @app.get("/api/printers")
 def list_printers(db: Session = Depends(get_db), user: User = Depends(require("config"))):
     have = {p.station: p for p in db.query(PrinterConfig).all()}
-    return [_printer_out(s, have.get(s)) for s in STATIONS if s]
+    return [_printer_out(s, have.get(s)) for s in PRINTER_STATIONS]
 
 
 @app.put("/api/printers")
 def put_printer(body: PrinterIn, db: Session = Depends(get_db), user: User = Depends(require("config"))):
     station = body.station.strip().lower()
-    if station not in STATIONS or not station:
-        raise HTTPException(400, "Estación no válida: " + ", ".join(s for s in STATIONS if s))
+    if station not in PRINTER_STATIONS:
+        raise HTTPException(400, "Estación no válida: " + ", ".join(PRINTER_STATIONS))
     host = check_host(body.host) if body.host.strip() else ""
     p = db.get(PrinterConfig, station) or PrinterConfig(station=station)
     p.host, p.port, p.copies, p.active = host, body.port, body.copies, 1 if body.active else 0
@@ -343,3 +347,103 @@ def reprint_comanda(cid: int, db: Session = Depends(get_db), user: User = Depend
     if err:
         raise HTTPException(502, err)
     return _comanda_out(c)
+
+
+# ───────────────────────── Ticket de pago (impresora de caja) ─────────────────────────
+def _money(v) -> str:
+    return f"L {float(v or 0):,.2f}"
+
+
+def _pair(left: str, right: str) -> str:
+    """Texto a la izquierda y monto a la derecha en una línea de 42 caracteres."""
+    space = WIDTH - len(left) - len(right)
+    return (left + " " * space + right) if space >= 1 else (left + "\n" + right.rjust(WIDTH))
+
+
+def render_receipt(d: dict, company: dict) -> bytes:
+    """Ticket de pago en papel de 80 mm, con los mismos datos que el ticket de la pantalla (printTicket en app.js) y el
+    formato que pide el SAR: emisor, número, cliente, líneas, desglose de ISV, total en letras, pagos, CAI y rango."""
+    from datetime import date as _date, datetime as _dt
+    out = bytearray(b"\x1b@\x1bt\x13")
+    center, left = b"\x1ba\x01", b"\x1ba\x00"
+    bold_on, bold_off, big, normal = b"\x1bE\x01", b"\x1bE\x00", b"\x1d!\x11", b"\x1d!\x00"
+    rule = _text("-" * WIDTH + "\n")
+    out += center + bold_on + _text((company.get("name") or "") + "\n") + bold_off
+    for piece in _lines(company.get("address") or "", 0):
+        out += _text(piece + "\n")
+    out += _text(f"RTN {company.get('rtn') or ''}\n") + left + rule
+    issued = d.get("issued_at")
+    when = _dt.fromisoformat(issued).strftime("%d/%m/%Y %H:%M") if issued else ""
+    out += bold_on + _text(f"{d.get('kind_label', '')} {d.get('number', '')}\n") + bold_off + _text(when + "\n")
+    for piece in _lines(d.get("client") or "", 0):
+        out += _text(piece + "\n")
+    out += _text(f"RTN {d.get('rtn') or 'Consumidor final'}\n")
+    if d.get("kind") in ("nota", "debito") and d.get("ref_number"):
+        out += _text(f"Modifica factura {d['ref_number']}\n")
+    if d.get("user"):
+        out += _text(f"Atendió: {d['user']}\n")
+    out += rule
+    for it in d.get("items", []):
+        for piece in _lines(it.get("description") or "", 0):
+            out += _text(piece + "\n")
+        qty = f"{float(it.get('qty') or 0):g}"
+        detail = f"  {qty} x {_money(it.get('price'))}" + (f" - desc. {_money(it.get('discount'))}" if it.get("discount") else "")
+        out += _text(_pair(detail, _money(it.get("total"))) + "\n")
+    out += rule
+    if d.get("discount"):
+        out += _text(_pair("Descuentos y rebajas", _money(d["discount"])) + "\n")
+    for label, key in (("Gravado 15%", "gravado_15"), ("ISV 15%", "isv_15"), ("Gravado 18%", "gravado_18"), ("ISV 18%", "isv_18"), ("Exento", "exento"), ("Exonerado", "exonerado")):
+        out += _text(_pair(label, _money(d.get(key))) + "\n")
+    out += center + bold_on + big + _text(f"TOTAL {_money(d.get('total'))}\n") + normal + bold_off + left  # doble tamaño: 21 caracteres por línea
+    for piece in _lines(d.get("amount_words") or "", 0):
+        out += _text(piece + "\n")
+    if d.get("oce_number") or d.get("exo_registry") or d.get("sag_registry"):
+        out += _text(f"Orden de compra exenta: {d.get('oce_number') or '-'}\nRegistro de exonerados: {d.get('exo_registry') or '-'}\nRegistro SAG: {d.get('sag_registry') or '-'}\n")
+    if d.get("payments"):
+        out += rule
+        for pay in d["payments"]:
+            out += _text(_pair(pay.get("method") or "", _money(pay.get("amount"))) + "\n")
+            for piece in _lines(pay.get("note") or "", 2):
+                out += _text("  " + piece + "\n")
+    out += rule
+    if d.get("kind") != "cotizacion":
+        out += _text(f"CAI {d.get('cai') or 'N/A'}\n")
+        for piece in _lines(d.get("range_label") or "", 0):
+            out += _text(piece + "\n")
+        limit = d.get("limit_date")
+        if limit:
+            out += _text(f"Fecha límite de emisión {_date.fromisoformat(limit[:10]):%d/%m/%Y}\n")
+        out += center + _text("\nLa factura es beneficio de todos,\n¡Exíjala!\n") + left
+    else:
+        out += center + _text("Cotización sin valor fiscal\n") + left
+    out += b"\n\n\n\x1dV\x41\x03"  # avanzar y cortar
+    return bytes(out)
+
+
+def print_receipt(db: Session, document_id: int) -> dict:
+    """Imprime el ticket de pago en la impresora de caja. Nunca falla el cobro: dice si salió, si no hay impresora o por qué no salió."""
+    from app.main import Company, Document, doc_out
+    p = _printer(db, CASHIER)
+    if not p:
+        return {"configured": False, "printed": False, "error": ""}
+    d = db.get(Document, document_id)
+    if not d:
+        return {"configured": True, "printed": False, "error": "Documento no encontrado"}
+    c = db.query(Company).first() or Company()
+    data = render_receipt(doc_out(d), {"name": c.name, "address": c.address, "rtn": c.rtn})
+    err = _dispatch([(CASHIER, p.host, p.port, p.copies, data)]).get(CASHIER, "")
+    return {"configured": True, "printed": not err, "error": err}
+
+
+@app.post("/api/documents/{did}/ticket")
+def print_receipt_api(did: int, db: Session = Depends(get_db), user: User = Depends(require("cobrar", "facturar"))):
+    """Reimprime el ticket de pago en la impresora térmica de caja."""
+    from app.main import Document
+    if not db.get(Document, did):
+        raise HTTPException(404, "Documento no encontrado")
+    r = print_receipt(db, did)
+    if not r["configured"]:
+        raise HTTPException(400, "No hay impresora de caja configurada (Restaurante › Impresoras › Caja)")
+    if not r["printed"]:
+        raise HTTPException(502, r["error"])
+    return r
