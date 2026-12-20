@@ -39,7 +39,10 @@ log = get_logger("comandia")
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DEFAULT_SECRET = "comandia-cambia-esta-clave"
-SECRET = os.environ.get("COMANDIA_SECRET", DEFAULT_SECRET)
+# La clave firma las sesiones y cifra la clave del correo. Sin COMANDIA_SECRET (o vacía) queda la de ejemplo, y con ella el sistema no arranca
+# salvo en modo de desarrollo (COMANDIA_DEV=1): quien conozca la clave de ejemplo podría fabricar una sesión de Master.
+SECRET = os.environ.get("COMANDIA_SECRET") or DEFAULT_SECRET
+MIN_SECRET_LEN = 32  # iniciar.bat, iniciar.sh y el servidor generan 64 caracteres; Comandia.exe ya rechaza un .secret más corto
 ALGO = "HS256"
 # Honduras es UTC-6 todo el año (sin horario de verano). Se puede cambiar con COMANDIA_TZ_OFFSET.
 TZ_OFFSET = float(os.environ.get("COMANDIA_TZ_OFFSET", "-6"))
@@ -1760,11 +1763,43 @@ def encrypt_stored_secrets(db: Session):
         db.commit()
 
 
+def secret_problem(secret: str) -> str:
+    """Por qué una clave no sirve para un cliente real ("" si sirve)."""
+    if not secret or secret == DEFAULT_SECRET or DEFAULT_SECRET in secret:
+        return "no hay COMANDIA_SECRET y se usaría la clave de ejemplo"
+    if len(secret) < MIN_SECRET_LEN:
+        return f"COMANDIA_SECRET tiene {len(secret)} caracteres y se piden al menos {MIN_SECRET_LEN}"
+    if len(set(secret)) < 8:
+        return "COMANDIA_SECRET repite casi siempre el mismo carácter"
+    return ""
+
+
+def check_secret(secret: Optional[str] = None, dev: Optional[bool] = None):
+    """Impide arrancar con la clave de ejemplo o una clave débil. Solo COMANDIA_DEV=1 (desarrollo en un equipo propio) lo deja pasar con aviso."""
+    secret = SECRET if secret is None else secret
+    dev = os.environ.get("COMANDIA_DEV") == "1" if dev is None else dev
+    problem = secret_problem(secret)
+    if not problem:
+        return
+    if dev:
+        log.warning("Modo de desarrollo: %s. Nunca uses COMANDIA_DEV=1 en un cliente.", problem)
+        print(f"AVISO (modo de desarrollo): {problem}. Nunca uses COMANDIA_DEV=1 en un cliente.")
+        return
+    log.error("No se inicia: %s.", problem)
+    print("\n==========================================================")
+    print(" COMANDIA NO SE INICIA: FALTA LA CLAVE PROPIA DE ESTE EQUIPO")
+    print(f" {problem}.")
+    print(" Inícialo con Comandia.exe, iniciar.bat o iniciar.sh: crean el archivo .secret")
+    print(" y lo cargan solos. Si lo inicias a mano, define COMANDIA_SECRET con")
+    print(' python -c "import secrets;print(secrets.token_hex(32))"')
+    print(" y guarda esa clave: sin ella no se lee la clave del correo guardada.")
+    print("==========================================================\n")
+    raise RuntimeError(f"Comandia no se inicia: {problem}. Define COMANDIA_SECRET (al menos {MIN_SECRET_LEN} caracteres al azar).")
+
+
 def startup():
     log.info("Iniciando Comandia %s · base de datos: %s", app.version, DB_URL.split("://", 1)[0])
-    if SECRET == DEFAULT_SECRET:
-        log.warning("Usa la clave por defecto. Define COMANDIA_SECRET antes de poner Comandia en producción.")
-        print("AVISO: usa la clave por defecto. Define COMANDIA_SECRET antes de poner Comandia en producción.")
+    check_secret()
     try:
         Base.metadata.create_all(engine)
     except Exception as exc:  # mensaje claro cuando MySQL no responde o la clave no sirve

@@ -73,7 +73,8 @@ Lo que nunca se bloquea: facturar, los reportes del SAR, el respaldo manual y el
 ## Seguridad
 
 Claves con PBKDF2, sesiones JWT con versión de clave, bloqueo de intentos por correo y equipo, cierre por inactividad, cifrado de claves guardadas (SMTP),
-cabeceras y CSP estrictas, llaves de API de solo lectura, y bitácora que no se puede editar. Variables útiles: `COMANDIA_SECRET`, `DATABASE_URL`, `COMANDIA_TZ_OFFSET` (por defecto `-6`, Honduras), `COMANDIA_CORS`, `COMANDIA_DOCS=1`.
+cabeceras y CSP estrictas, llaves de API de solo lectura, y bitácora que no se puede editar. **Clave propia (`COMANDIA_SECRET`):** firma las sesiones y cifra la clave del correo. `Comandia.exe`, `iniciar.bat`, `iniciar.sh` y el servidor la generan en `.secret` (64 caracteres al azar) y la cargan solos. Sin ella, con la clave de ejemplo o con menos de 32 caracteres **Comandia no arranca** y explica qué falta; solo `COMANDIA_DEV=1` lo deja pasar con un aviso, para desarrollar en un equipo propio (nunca en un cliente). Si cambias la clave se cierran las sesiones y hay que volver a escribir la clave del correo.
+Otras variables útiles: `DATABASE_URL`, `COMANDIA_TZ_OFFSET` (por defecto `-6`, Honduras), `COMANDIA_CORS`, `COMANDIA_DOCS=1`.
 La licencia sin internet no es infalible: sube el costo de evadirla, no lo elimina.
 
 ## Pruebas y empaquetado

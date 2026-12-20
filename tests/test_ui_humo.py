@@ -40,7 +40,7 @@ def _free_port():
 def server():
     tmp = tempfile.mkdtemp(prefix="comandia-ui-")
     port = _free_port()
-    env = {**os.environ, "DATABASE_URL": f"sqlite:///{tmp}/ui.db", "COMANDIA_SECRET": "ui-secret", "COMANDIA_BACKUP_SCHEDULER": "0", "COMANDIA_LOGS": f"{tmp}/logs",
+    env = {**os.environ, "DATABASE_URL": f"sqlite:///{tmp}/ui.db", "COMANDIA_SECRET": "ui-" + "7f3a9c1e5b2d8046" * 4, "COMANDIA_BACKUP_SCHEDULER": "0", "COMANDIA_LOGS": f"{tmp}/logs",
            "COMANDIA_MARCA": f"{tmp}/marca", "COMANDIA_DEMO": "restaurante"}
     env.pop("TEST_DATABASE_URL", None)
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)], cwd=ROOT, env=env,
